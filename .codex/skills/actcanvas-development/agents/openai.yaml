@@ -1,0 +1,4 @@
+interface:
+  display_name: "ActCanvas Development"
+  short_description: "ActCanvas 项目开发规则与工作流"
+  default_prompt: "Use $actcanvas-development to plan and implement an ActCanvas change."

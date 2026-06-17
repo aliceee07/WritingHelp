@@ -73,8 +73,11 @@ npm run check
 
 更多说明见：
 
+- [文档地图](docs/README.md)
+- [AI 工作流](docs/ai-workflow.md)
 - [架构说明](docs/architecture.md)
 - [数据模型与一致性规则](docs/data-model.md)
 - [保存、迁移与恢复](docs/storage-and-recovery.md)
 - [测试说明](docs/testing.md)
 - [架构优化计划](docs/architecture-optimization-plan.md)
+- [游戏文案构建支持计划](docs/game-content-expansion-plan.md)

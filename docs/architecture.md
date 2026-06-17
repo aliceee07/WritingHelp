@@ -40,7 +40,7 @@ application/        domain/          persistence/
 
 ### 持久化层
 
-- `persistence/migrations.ts`：将历史数据规范化为 schema v7。
+- `persistence/migrations.ts`：将历史数据规范化为 schema v8。
 - `persistence/indexeddb-repository.ts`：原子保存当前工作区和恢复快照。
 
 仓储接口保留了未来桌面容器或其他本地实现的替换能力，但没有引入远程同步语义。
@@ -50,7 +50,9 @@ application/        domain/          persistence/
 持久化业务状态：
 
 - 工作区、作品、剧情块、画布、角色、笔记。
+- 8.0 游戏项目、世界观、世界历史、地图、地图点和游戏剧情画板。
 - 活动作品和活动画布。
+- 活动游戏项目和活动地图。
 - 文档 schema 和 revision。
 
 仅存在于会话中的 UI 状态：

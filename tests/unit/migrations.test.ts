@@ -31,7 +31,9 @@ describe("migrateWorkspaceDocument", () => {
       "2026-06-10T00:00:00.000Z"
     );
 
-    expect(result.schemaVersion).toBe(7);
+    expect(result.schemaVersion).toBe(8);
+    expect(result.gameProjects).toEqual([]);
+    expect(result.activeGameProjectId).toBeNull();
     expect(result.projects[0].storyBlocks[0].id).toBe("block-1");
     const canvas = result.projects[0].canvases[0];
     expect(canvas.type).toBe("linear");
@@ -97,5 +99,68 @@ describe("migrateWorkspaceDocument", () => {
     const canvas = result.projects[0].canvases[0];
     expect(canvas.type === "branch" && canvas.actBreaks).toEqual([1]);
     expect(canvas.type === "branch" && canvas.nodes.map((node) => node.act)).toEqual([0, 1]);
+  });
+
+  test("preserves game projects in a separate v8 memory area and strips image references", () => {
+    const result = migrateWorkspaceDocument(
+      {
+        schemaVersion: 8,
+        revision: 2,
+        activeProjectId: null,
+        projects: [],
+        activeGameProjectId: "game-1",
+        gameProjects: [
+          {
+            id: "game-1",
+            name: "Game",
+            logline: "",
+            storyBlocks: [],
+            canvases: [],
+            activeCanvasId: null,
+            characters: [],
+            notes: [],
+            game: {
+              activeMapId: "map-world",
+              world: {
+                overview: "Overview",
+                history: { summary: "", eras: [] },
+                maps: [
+                  {
+                    id: "map-world",
+                    parentId: null,
+                    level: "world",
+                    name: "World",
+                    description: "",
+                    referenceAssetId: "forbidden-asset",
+                    referenceUrl: "https://example.invalid/map.png",
+                    vectorDrawing: {
+                      width: 100,
+                      height: 100,
+                      shapes: [{ id: "marker-1", kind: "marker", x: 0.5, y: 0.5, color: "#000000" }]
+                    },
+                    points: []
+                  }
+                ]
+              }
+            },
+            createdAt: "2026-06-17T00:00:00.000Z",
+            updatedAt: "2026-06-17T00:00:00.000Z"
+          }
+        ]
+      },
+      "2026-06-17T00:00:00.000Z"
+    );
+
+    expect(result.schemaVersion).toBe(8);
+    expect(result.activeGameProjectId).toBe("game-1");
+    const map = result.gameProjects?.[0].game.world.maps[0] as unknown as Record<string, unknown>;
+    expect(map.referenceAssetId).toBeUndefined();
+    expect(map.referenceUrl).toBeUndefined();
+    expect(map.vectorDrawing).toEqual(
+      expect.objectContaining({
+        width: 100,
+        height: 100
+      })
+    );
   });
 });

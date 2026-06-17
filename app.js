@@ -1955,7 +1955,14 @@ function loadWorkspace() {
         raw: JSON.stringify(persistedWorkspace, null, 2),
         message: `无法读取 IndexedDB 工作区：${error?.message || "数据格式无效"}`
       };
-      return { schemaVersion: 7, revision: 0, activeProjectId: null, projects: [] };
+      return {
+        schemaVersion: 8,
+        revision: 0,
+        activeProjectId: null,
+        projects: [],
+        activeGameProjectId: null,
+        gameProjects: []
+      };
     }
   }
 
@@ -1972,7 +1979,14 @@ function loadWorkspace() {
         raw: "",
         message: `浏览器拒绝读取本地存储：${error?.message || "未知错误"}`
       };
-      return { schemaVersion: 7, revision: 0, activeProjectId: null, projects: [] };
+        return {
+          schemaVersion: 8,
+          revision: 0,
+          activeProjectId: null,
+          projects: [],
+          activeGameProjectId: null,
+          gameProjects: []
+        };
     }
     if (!stored) continue;
 
@@ -2002,21 +2016,38 @@ function loadWorkspace() {
         raw: stored,
         message: `无法解析 ${key}：${error?.message || "数据格式无效"}`
       };
-      return { schemaVersion: 7, revision: 0, activeProjectId: null, projects: [] };
+      return {
+        schemaVersion: 8,
+        revision: 0,
+        activeProjectId: null,
+        projects: [],
+        activeGameProjectId: null,
+        gameProjects: []
+      };
     }
   }
 
   const project = createSeedProject();
-  return { schemaVersion: 7, revision: 0, activeProjectId: project.id, projects: [project] };
+  return {
+    schemaVersion: 8,
+    revision: 0,
+    activeProjectId: project.id,
+    projects: [project],
+    activeGameProjectId: null,
+    gameProjects: []
+  };
 }
 
 const workspaceData = loadWorkspace();
 
 const state = {
-  schemaVersion: 7,
+  schemaVersion: Number(workspaceData.schemaVersion || 8),
   revision: Number(workspaceData.revision || 0),
   projects: workspaceData.projects,
   activeProjectId: workspaceData.activeProjectId || workspaceData.projects[0]?.id || null,
+  gameProjects: workspaceData.gameProjects || [],
+  activeGameProjectId:
+    workspaceData.activeGameProjectId || workspaceData.gameProjects?.[0]?.id || null,
   activeCanvasId: null,
   acts: [],
   blocks: [],
@@ -2224,7 +2255,9 @@ function currentWorkspaceDocument() {
     schemaVersion: state.schemaVersion,
     revision: state.revision,
     activeProjectId: state.activeProjectId,
-    projects: state.projects
+    projects: state.projects,
+    activeGameProjectId: state.activeGameProjectId,
+    gameProjects: state.gameProjects
   };
 }
 
@@ -2233,6 +2266,8 @@ function applyWorkspaceDocument(document) {
   state.revision = Math.max(state.revision, Number(document.revision || 0));
   state.projects = document.projects;
   state.activeProjectId = document.activeProjectId;
+  state.gameProjects = document.gameProjects || [];
+  state.activeGameProjectId = document.activeGameProjectId || state.gameProjects[0]?.id || null;
   loadActiveProject();
 }
 
@@ -5487,6 +5522,8 @@ async function importWorkspaceBackup(file) {
   pushHistory();
   state.projects = imported.projects;
   state.activeProjectId = imported.activeProjectId;
+  state.gameProjects = imported.gameProjects || [];
+  state.activeGameProjectId = imported.activeGameProjectId || state.gameProjects[0]?.id || null;
   state.activeLayer = null;
   state.characterFilter = null;
   state.section = "canvas";

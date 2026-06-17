@@ -436,7 +436,7 @@ test("exports a valid JSON backup that can restore the workspace", async ({ page
   expect(backup).toMatchObject({
     format: "actcanvas-workspace",
     appVersion: "0.2.0",
-    schemaVersion: 7
+    schemaVersion: 8
   });
   expect(backup.exportedAt).toEqual(expect.any(String));
   expect(backup.workspace.projects).toEqual(

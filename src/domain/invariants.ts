@@ -1,8 +1,11 @@
 import type {
   BranchCanvas,
   BranchEdge,
+  GameProject,
+  GameMapPoint,
   NarrativeCanvas,
   Project,
+  WorldMap,
   WorkspaceDocument
 } from "./types";
 
@@ -200,7 +203,11 @@ function validateBranchCanvas(
   }
 }
 
-function validateProject(project: Project, path: string, issues: ValidationIssue[]) {
+function validateProjectContent(
+  project: Project | GameProject,
+  path: string,
+  issues: ValidationIssue[]
+) {
   const storyBlocks = Array.isArray(project.storyBlocks) ? project.storyBlocks : [];
   const characters = Array.isArray(project.characters) ? project.characters : [];
   const canvases = Array.isArray(project.canvases) ? project.canvases : [];
@@ -236,6 +243,143 @@ function validateProject(project: Project, path: string, issues: ValidationIssue
   });
 }
 
+function validateProject(project: Project, path: string, issues: ValidationIssue[]) {
+  validateProjectContent(project, path, issues);
+}
+
+function expectedParentLevel(level: WorldMap["level"]): WorldMap["level"] | null {
+  if (level === "world") return null;
+  if (level === "region") return "world";
+  return "region";
+}
+
+function validateVectorDrawing(
+  drawing: WorldMap["vectorDrawing"],
+  path: string,
+  issues: ValidationIssue[]
+) {
+  if (drawing === undefined) return;
+  if (!drawing || typeof drawing !== "object") {
+    addIssue(issues, "invalid-vector-drawing", path, "地图矢量绘图必须是对象");
+    return;
+  }
+  if (!Number.isFinite(drawing.width) || drawing.width <= 0) {
+    addIssue(issues, "invalid-vector-drawing", `${path}.width`, "矢量画布宽度必须大于 0");
+  }
+  if (!Number.isFinite(drawing.height) || drawing.height <= 0) {
+    addIssue(issues, "invalid-vector-drawing", `${path}.height`, "矢量画布高度必须大于 0");
+  }
+  const shapes = Array.isArray(drawing.shapes) ? drawing.shapes : [];
+  validateUniqueIds(issues, shapes, `${path}.shapes`);
+  shapes.forEach((shape, shapeIndex) => {
+    if (!["path", "polygon", "marker", "label"].includes(shape.kind)) {
+      addIssue(
+        issues,
+        "invalid-vector-shape",
+        `${path}.shapes[${shapeIndex}].kind`,
+        "矢量图形类型无效"
+      );
+    }
+  });
+}
+
+function validateMapPoint(
+  point: GameMapPoint,
+  path: string,
+  characterIds: Set<string>,
+  storyBlockIds: Set<string>,
+  mapIds: Set<string>,
+  issues: ValidationIssue[]
+) {
+  if (!Number.isFinite(point.x) || point.x < 0 || point.x > 1) {
+    addIssue(issues, "invalid-map-point-coordinate", `${path}.x`, "地图点横坐标必须在 0 到 1 之间");
+  }
+  if (!Number.isFinite(point.y) || point.y < 0 || point.y > 1) {
+    addIssue(issues, "invalid-map-point-coordinate", `${path}.y`, "地图点纵坐标必须在 0 到 1 之间");
+  }
+  if (!["region", "location", "landmark", "faction", "event"].includes(point.kind)) {
+    addIssue(issues, "invalid-map-point-kind", `${path}.kind`, "地图点类型无效");
+  }
+  if (point.linkedMapId !== undefined && !mapIds.has(point.linkedMapId)) {
+    addIssue(issues, "orphan-linked-map", `${path}.linkedMapId`, "地图点下钻地图不存在");
+  }
+  (Array.isArray(point.relatedCharacterIds) ? point.relatedCharacterIds : []).forEach(
+    (characterId) => {
+      if (!characterIds.has(characterId)) {
+        addIssue(issues, "orphan-map-character", `${path}.relatedCharacterIds`, "地图点关联人物不存在");
+      }
+    }
+  );
+  (Array.isArray(point.relatedStoryBlockIds) ? point.relatedStoryBlockIds : []).forEach(
+    (blockId) => {
+      if (!storyBlockIds.has(blockId)) {
+        addIssue(issues, "orphan-map-story-block", `${path}.relatedStoryBlockIds`, "地图点关联剧情块不存在");
+      }
+    }
+  );
+}
+
+function validateGameProject(project: GameProject, path: string, issues: ValidationIssue[]) {
+  validateProjectContent(project, path, issues);
+
+  if (!project.game || typeof project.game !== "object") {
+    addIssue(issues, "missing-game-module", `${path}.game`, "游戏项目缺少 game 模块");
+    return;
+  }
+  const world = project.game.world;
+  if (!world || typeof world !== "object") {
+    addIssue(issues, "missing-world-module", `${path}.game.world`, "游戏项目缺少世界观模块");
+    return;
+  }
+  const maps = Array.isArray(world.maps) ? world.maps : [];
+  const mapIds = validateUniqueIds(issues, maps, `${path}.game.world.maps`);
+  const mapsById = new Map(maps.map((map) => [map.id, map]));
+  const characterIds = new Set(
+    (Array.isArray(project.characters) ? project.characters : []).map((character) => character.id)
+  );
+  const storyBlockIds = new Set(
+    (Array.isArray(project.storyBlocks) ? project.storyBlocks : []).map((block) => block.id)
+  );
+
+  if (project.game.activeMapId !== null && !mapIds.has(project.game.activeMapId)) {
+    addIssue(issues, "invalid-active-map", `${path}.game.activeMapId`, "活动地图不存在");
+  }
+
+  maps.forEach((map, mapIndex) => {
+    const mapPath = `${path}.game.world.maps[${mapIndex}]`;
+    if (!["world", "region", "local"].includes(map.level)) {
+      addIssue(issues, "invalid-map-level", `${mapPath}.level`, "地图层级无效");
+    }
+    const parentLevel = expectedParentLevel(map.level);
+    if (parentLevel === null) {
+      if (map.parentId !== null) {
+        addIssue(issues, "invalid-map-parent", `${mapPath}.parentId`, "世界地图不能有父地图");
+      }
+    } else {
+      const parent = map.parentId ? mapsById.get(map.parentId) : null;
+      if (!parent || parent.level !== parentLevel) {
+        addIssue(issues, "invalid-map-parent", `${mapPath}.parentId`, "地图父级层级不合法");
+      }
+    }
+    if ("referenceAssetId" in map || "referenceUrl" in map) {
+      addIssue(issues, "map-image-reference-forbidden", mapPath, "地图不能保存图片或外部图片引用");
+    }
+    validateVectorDrawing(map.vectorDrawing, `${mapPath}.vectorDrawing`, issues);
+    const points = Array.isArray(map.points) ? map.points : [];
+    validateUniqueIds(issues, points, `${mapPath}.points`);
+    points.forEach((point, pointIndex) =>
+      validateMapPoint(
+        point,
+        `${mapPath}.points[${pointIndex}]`,
+        characterIds,
+        storyBlockIds,
+        mapIds,
+        issues
+      )
+    );
+  });
+}
+
 export function validateWorkspaceDocument(input: unknown): ValidationResult {
   const issues: ValidationIssue[] = [];
   if (!input || typeof input !== "object") {
@@ -258,5 +402,17 @@ export function validateWorkspaceDocument(input: unknown): ValidationResult {
     addIssue(issues, "invalid-active-project", "activeProjectId", "活动作品不存在");
   }
   document.projects.forEach((project, index) => validateProject(project, `projects[${index}]`, issues));
+  const gameProjects = Array.isArray(document.gameProjects) ? document.gameProjects : [];
+  const gameProjectIds = validateUniqueIds(issues, gameProjects, "gameProjects");
+  if (
+    document.activeGameProjectId !== undefined &&
+    document.activeGameProjectId !== null &&
+    !gameProjectIds.has(document.activeGameProjectId)
+  ) {
+    addIssue(issues, "invalid-active-game-project", "activeGameProjectId", "活动游戏项目不存在");
+  }
+  gameProjects.forEach((project, index) =>
+    validateGameProject(project, `gameProjects[${index}]`, issues)
+  );
   return { valid: issues.length === 0, issues };
 }

@@ -1,5 +1,6 @@
 import type {
   BranchCanvas,
+  GameProject,
   LinearCanvas,
   NarrativeCanvas,
   Project,
@@ -14,6 +15,13 @@ interface LegacyBlock extends StoryBlock {
 }
 
 type LegacyProject = Partial<Project> & {
+  id: string;
+  name: string;
+  acts?: Project["canvases"][number]["acts"];
+  blocks?: LegacyBlock[];
+};
+
+type LegacyGameProject = Partial<GameProject> & {
   id: string;
   name: string;
   acts?: Project["canvases"][number]["acts"];
@@ -105,16 +113,105 @@ function migrateProject(project: LegacyProject, now: string): Project {
   };
 }
 
+function createEmptyGameModule(): GameProject["game"] {
+  return {
+    activeMapId: null,
+    world: {
+      overview: "",
+      history: {
+        summary: "",
+        eras: []
+      },
+      maps: []
+    }
+  };
+}
+
+function normalizeGameProject(project: LegacyGameProject, now: string): GameProject {
+  const migrated = migrateProject(project, now);
+  const sourceGame = project.game || createEmptyGameModule();
+  const world = sourceGame.world || createEmptyGameModule().world;
+  const maps = Array.isArray(world.maps)
+    ? world.maps.map((map) => {
+        const {
+          referenceAssetId: _referenceAssetId,
+          referenceUrl: _referenceUrl,
+          points,
+          vectorDrawing,
+          ...rest
+        } = map as typeof map & {
+          referenceAssetId?: unknown;
+          referenceUrl?: unknown;
+        };
+        return {
+          ...rest,
+          parentId: rest.parentId ?? null,
+          points: Array.isArray(points)
+            ? points.map((point) => ({
+                ...point,
+                relatedCharacterIds: Array.isArray(point.relatedCharacterIds)
+                  ? point.relatedCharacterIds
+                  : [],
+                relatedStoryBlockIds: Array.isArray(point.relatedStoryBlockIds)
+                  ? point.relatedStoryBlockIds
+                  : []
+              }))
+            : [],
+          vectorDrawing:
+            vectorDrawing && typeof vectorDrawing === "object"
+              ? {
+                  ...vectorDrawing,
+                  shapes: Array.isArray(vectorDrawing.shapes) ? vectorDrawing.shapes : []
+                }
+              : undefined
+        };
+      })
+    : [];
+  const game: GameProject["game"] = {
+    activeMapId: maps.some((map) => map.id === sourceGame.activeMapId)
+      ? sourceGame.activeMapId
+      : null,
+    world: {
+      overview: world.overview || "",
+      history: {
+        summary: world.history?.summary || "",
+        eras: Array.isArray(world.history?.eras)
+          ? world.history.eras.map((era) => ({
+              ...era,
+              events: Array.isArray(era.events) ? era.events : []
+            }))
+          : []
+      },
+      maps
+    }
+  };
+  return {
+    ...migrated,
+    game
+  };
+}
+
 export function migrateWorkspaceDocument(input: unknown, now = new Date().toISOString()): WorkspaceDocument {
   if (!input || typeof input !== "object") throw new Error("工作区必须是对象");
-  const source = structuredClone(input) as Partial<WorkspaceDocument> & { projects?: LegacyProject[] };
+  const source = structuredClone(input) as Partial<WorkspaceDocument> & {
+    projects?: LegacyProject[];
+    gameProjects?: LegacyGameProject[];
+  };
   if (!Array.isArray(source.projects)) throw new Error("工作区缺少 projects 数组");
   const projects = source.projects.map((project) => migrateProject(project, now));
+  const gameProjects = Array.isArray(source.gameProjects)
+    ? source.gameProjects.map((project) => normalizeGameProject(project, now))
+    : [];
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     revision: Number(source.revision || 0),
     activeProjectId:
       projects.find((project) => project.id === source.activeProjectId)?.id || projects[0]?.id || null,
-    projects
+    projects,
+    activeGameProjectId:
+      gameProjects.find((project) => project.id === source.activeGameProjectId)?.id ||
+      gameProjects[0]?.id ||
+      null,
+    gameProjects
   };
 }

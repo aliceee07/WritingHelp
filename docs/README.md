@@ -1,0 +1,39 @@
+# ActCanvas 文档地图
+
+本目录区分“当前事实”和“未来计划”。当前事实描述已经实现或必须保持的行为；未来计划只作为开发路线，不应被测试或代码直接当成现有能力。
+
+## AI 必读入口
+
+- `AGENTS.md`：仓库级 AI 代理入口和硬性约束。
+- `docs/ai-workflow.md`：通用 AI 工作流、计划模板和验收要求。
+- `docs/architecture.md`：当前分层、状态边界和渐进迁移约束。
+- `docs/data-model.md`：当前 schema v8 的并列剧情/游戏实体、引用和不变量。
+- `docs/storage-and-recovery.md`：IndexedDB、迁移、自动保存、快照和备份规则。
+- `docs/testing.md`：测试命令、覆盖范围和新增功能测试要求。
+
+## 当前事实
+
+- `docs/architecture.md`
+- `docs/data-model.md`
+- `docs/storage-and-recovery.md`
+- `docs/testing.md`
+- `docs/adr-0001-local-first-single-user.md`
+
+## 计划与路线
+
+- `docs/architecture-optimization-plan.md`：单机版架构优化历史计划和完成标准。
+- `docs/game-content-expansion-plan.md`：游戏文案构建支持的下一阶段开发计划。
+
+## 读取指南
+
+- 做数据结构、迁移、导入导出：读 `data-model.md`、`storage-and-recovery.md`、`testing.md`。
+- 做画布、剧情块、角色、分支图：读 `architecture.md`、`data-model.md`、相关代码和测试。
+- 做 AI 生成或 AI 写入：读 `ai-workflow.md`、`architecture.md`、`data-model.md`，再看 `src/ai` 和 AI 测试。
+- 做游戏文案支持：读 `game-content-expansion-plan.md`，并把其中尚未实现的内容当作计划而不是事实。
+
+## 维护规则
+
+- 当前事实文档只写已经实现或本次一起实现的行为。
+- 未来能力放入计划文档，标明阶段、验收和开放问题。
+- schema 或导出格式变化必须写明迁移策略、兼容策略和测试要求。
+- 文档之间不要复制大段内容；由 `docs/README.md` 做导航，细节留在专题文档。

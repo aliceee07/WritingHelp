@@ -121,4 +121,146 @@ describe("validateWorkspaceDocument", () => {
     expect(codes).toContain("branch-cycle");
     expect(codes).toContain("invalid-route-selection");
   });
+
+  test("accepts a valid v8 game project in a separate memory area", () => {
+    const document = {
+      ...workspace(),
+      schemaVersion: 8,
+      activeGameProjectId: "game-1",
+      gameProjects: [
+        {
+          id: "game-1",
+          name: "Game",
+          logline: "",
+          storyBlocks: [
+            {
+              id: "game-block-1",
+              title: "Quest",
+              summary: "",
+              characters: ["game-character-1"],
+              emotion: 0,
+              theory: "未标记",
+              notes: ""
+            }
+          ],
+          canvases: [],
+          activeCanvasId: null,
+          characters: [
+            {
+              id: "game-character-1",
+              name: "NPC",
+              short: "N",
+              color: "#123456",
+              role: "",
+              goal: "",
+              conflict: "",
+              arc: ""
+            }
+          ],
+          notes: [],
+          game: {
+            activeMapId: "map-world",
+            world: {
+              overview: "",
+              history: { summary: "", eras: [] },
+              maps: [
+                {
+                  id: "map-world",
+                  parentId: null,
+                  level: "world",
+                  name: "World",
+                  description: "",
+                  vectorDrawing: {
+                    width: 100,
+                    height: 100,
+                    shapes: [
+                      { id: "marker-1", kind: "marker", x: 0.5, y: 0.5, color: "#000000" }
+                    ]
+                  },
+                  points: [
+                    {
+                      id: "point-1",
+                      name: "Town",
+                      x: 0.4,
+                      y: 0.6,
+                      kind: "location",
+                      description: "",
+                      relatedCharacterIds: ["game-character-1"],
+                      relatedStoryBlockIds: ["game-block-1"]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          createdAt: "2026-06-17T00:00:00.000Z",
+          updatedAt: "2026-06-17T00:00:00.000Z"
+        }
+      ]
+    };
+
+    expect(validateWorkspaceDocument(document)).toEqual({ valid: true, issues: [] });
+  });
+
+  test("rejects invalid game map references and forbidden image fields", () => {
+    const document: WorkspaceDocument = {
+      ...workspace(),
+      schemaVersion: 8,
+      activeGameProjectId: "missing-game",
+      gameProjects: [
+        {
+          id: "game-1",
+          name: "Game",
+          logline: "",
+          storyBlocks: [],
+          canvases: [],
+          activeCanvasId: null,
+          characters: [],
+          notes: [],
+          game: {
+            activeMapId: "missing-map",
+            world: {
+              overview: "",
+              history: { summary: "", eras: [] },
+              maps: [
+                {
+                  id: "map-region",
+                  parentId: null,
+                  level: "region",
+                  name: "Region",
+                  description: "",
+                  referenceUrl: "https://example.invalid/map.png",
+                  points: [
+                    {
+                      id: "point-1",
+                      name: "Bad Point",
+                      x: 2,
+                      y: -1,
+                      kind: "location",
+                      description: "",
+                      linkedMapId: "missing-map",
+                      relatedCharacterIds: ["missing-character"],
+                      relatedStoryBlockIds: ["missing-block"]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          createdAt: "2026-06-17T00:00:00.000Z",
+          updatedAt: "2026-06-17T00:00:00.000Z"
+        }
+      ]
+    } as unknown as WorkspaceDocument;
+
+    const codes = validateWorkspaceDocument(document).issues.map((issue) => issue.code);
+    expect(codes).toContain("invalid-active-game-project");
+    expect(codes).toContain("invalid-active-map");
+    expect(codes).toContain("invalid-map-parent");
+    expect(codes).toContain("map-image-reference-forbidden");
+    expect(codes).toContain("invalid-map-point-coordinate");
+    expect(codes).toContain("orphan-linked-map");
+    expect(codes).toContain("orphan-map-character");
+    expect(codes).toContain("orphan-map-story-block");
+  });
 });

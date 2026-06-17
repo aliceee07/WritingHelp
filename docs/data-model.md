@@ -8,9 +8,13 @@ WorkspaceDocument
   revision
   activeProjectId
   projects[]
+  activeGameProjectId
+  gameProjects[]
 ```
 
-`schemaVersion` 当前为 7。`revision` 每次有效内容变化递增，用于保存顺序和状态展示，不是多人协作版本号。
+`schemaVersion` 当前为 8。`revision` 每次有效内容变化递增，用于保存顺序和状态展示，不是多人协作版本号。
+
+`projects[]` 保留 7.0 剧情项目内存区，继续服务现有剧情画布 UI。`gameProjects[]` 是 8.0 游戏文案项目内存区。两者挂在同一个工作区外壳下，但活动项目、实体 ID、地图、人物和剧情引用都各自独立，不能跨区互相引用。
 
 ## 作品
 
@@ -65,6 +69,48 @@ WorkspaceDocument
 - 删除角色：移除角色，并清理所有剧情块中的角色引用。
 
 高风险删除在执行前创建恢复快照，命令执行后再次校验整个工作区。
+
+## 游戏项目
+
+每个 `GameProject` 包含：
+
+- `game.world.overview`：世界观概览。
+- `game.world.history`：世界历史，包含时代和事件。
+- `game.world.maps`：三级地图树。
+- `characters`：游戏项目级人物库。
+- `storyBlocks` 和 `canvases`：游戏剧情画板使用的独立剧情数据。
+- `activeCanvasId` 和 `game.activeMapId`：游戏项目内部活动状态。
+
+游戏项目和剧情项目的内存区并列，不共享角色、剧情块或画布引用。
+
+## 游戏地图
+
+地图层级固定为：
+
+- `world`：世界地图，`parentId` 必须为 `null`。
+- `region`：区域地图，父级必须是 `world`。
+- `local`：局部地图，父级必须是 `region`。
+
+地图点使用 0 到 1 的归一化坐标，避免容器尺寸变化造成点位错乱。地图点可以关联同一游戏项目内的人物、剧情块或下钻地图。
+
+工作区 JSON 绝对不保存大图片、图片 URL、图片 assetId 或本地图片引用。地图只能保存文本、点位和可选轻量矢量绘图数据。
+
+## 游戏内容导出
+
+游戏内容导出不是工作区备份，也不是引擎导入格式。当前目标固定为：
+
+```text
+format: "actcanvas-game-content"
+version: 1
+target: "ai-markdown-review"
+```
+
+该格式面向两个下游：
+
+- AI：读取结构化世界观、地图、人物和剧情画板，用于总结、补全、诊断或改写。
+- Markdown 渲染程序：把同一份 JSON 转成给人评审的文档。
+
+导出 JSON 必须保留稳定 ID、文本内容、引用关系和排序信息。它不包含工作区恢复所需的完整状态，不包含 UI 状态，不包含图片、图片引用、矢量绘图表现细节，也不承诺可被 Unity、Unreal 或自研引擎直接导入。未来如果需要引擎格式，应新增独立 `engine-export` 规格。
 
 ## 校验时机
 
