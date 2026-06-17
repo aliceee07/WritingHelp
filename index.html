@@ -62,6 +62,10 @@
             <svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M15 3v4h4M8 11h8M8 15h6"/></svg>
             <span>创作笔记</span>
           </button>
+          <button class="nav-item game-nav-item" data-nav="game">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h3v3H8zM14 9h2M14 13h4M8 16h8"/></svg>
+            <span>游戏文案</span>
+          </button>
           <button class="nav-item ai-nav-item" data-nav="ai">
             <svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="4"/></svg>
             <span>AI 剧本优化</span>
@@ -119,6 +123,10 @@
               <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
               新建作品
             </button>
+            <button data-workspace-action="new-game-project">
+              <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h3v3H8zM14 9h2M14 13h4M8 16h8"/></svg>
+              新建游戏文案
+            </button>
             <button class="workspace-danger-action" data-workspace-action="delete-project">
               <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5"/></svg>
               删除当前作品
@@ -130,6 +138,14 @@
             <button data-workspace-action="export">
               <svg viewBox="0 0 24 24"><path d="M12 3v12M8 11l4 4 4-4M5 20h14"/></svg>
               导出 JSON 数据备份
+            </button>
+            <button data-workspace-action="export-game-json">
+              <svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM9 8h5M9 12h7M9 16h4"/></svg>
+              导出游戏 JSON
+            </button>
+            <button data-workspace-action="export-game-markdown">
+              <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+              导出游戏评审稿
             </button>
             <button data-workspace-action="import">
               <svg viewBox="0 0 24 24"><path d="M12 21V9M8 13l4-4 4 4M5 4h14"/></svg>

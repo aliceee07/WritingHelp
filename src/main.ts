@@ -3,9 +3,20 @@ import {
   executeWorkspaceCommand,
   type WorkspaceCommand
 } from "./application/commands/workspace";
+import {
+  generateGameContentExport,
+  generateGameContentMarkdown
+} from "./application/game-content-export";
 import { generateStoryManuscript } from "./application/story-manuscript";
 import { validateWorkspaceDocument } from "./domain/invariants";
-import type { NarrativeCanvas, Project, WorkspaceDocument } from "./domain/types";
+import type {
+  GameContentExport,
+  GameProject,
+  NarrativeCanvas,
+  Project,
+  WorkspaceDocument,
+  WorkspaceSchemaVersion
+} from "./domain/types";
 import {
   IndexedDbWorkspaceRepository,
   type WorkspaceSnapshot
@@ -46,6 +57,11 @@ export interface ActCanvasRuntime {
   migrate(document: unknown): WorkspaceDocument;
   execute(document: WorkspaceDocument, command: WorkspaceCommand): WorkspaceDocument;
   generateManuscript(project: Project, canvas: NarrativeCanvas): string;
+  generateGameContentExport(
+    project: GameProject,
+    workspaceSchemaVersion: WorkspaceSchemaVersion
+  ): GameContentExport;
+  generateGameContentMarkdown(exportData: GameContentExport): string;
   loadAiConfig(): AiProviderConfig;
   saveAiConfig(config: AiProviderConfig): void;
   createAiInput(
@@ -114,6 +130,12 @@ try {
     generateManuscript(project, canvas) {
       return generateStoryManuscript(project, canvas);
     },
+    generateGameContentExport(project, workspaceSchemaVersion) {
+      return generateGameContentExport(project, workspaceSchemaVersion);
+    },
+    generateGameContentMarkdown(exportData) {
+      return generateGameContentMarkdown(exportData);
+    },
     loadAiConfig() {
       return loadAiProviderConfig();
     },
@@ -167,6 +189,12 @@ try {
     },
     generateManuscript(project, canvas) {
       return generateStoryManuscript(project, canvas);
+    },
+    generateGameContentExport(project, workspaceSchemaVersion) {
+      return generateGameContentExport(project, workspaceSchemaVersion);
+    },
+    generateGameContentMarkdown(exportData) {
+      return generateGameContentMarkdown(exportData);
     },
     loadAiConfig() {
       return loadAiProviderConfig();

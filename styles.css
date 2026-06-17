@@ -2530,6 +2530,7 @@ kbd {
 body[data-section="characters"] .canvas-background,
 body[data-section="blocks"] .canvas-background,
 body[data-section="notes"] .canvas-background,
+body[data-section="game"] .canvas-background,
 body[data-section="ai"] .canvas-background {
   background-image: none;
   background-color: #f4f3ee;
@@ -2541,6 +2542,8 @@ body[data-section="blocks"] .canvas-hint,
 body[data-section="blocks"] .minimap,
 body[data-section="notes"] .canvas-hint,
 body[data-section="notes"] .minimap,
+body[data-section="game"] .canvas-hint,
+body[data-section="game"] .minimap,
 body[data-section="ai"] .canvas-hint,
 body[data-section="ai"] .minimap,
 body[data-empty-workspace="true"] .canvas-hint,
@@ -2551,6 +2554,7 @@ body[data-empty-workspace="true"] .minimap {
 body[data-section="characters"] .canvas-stage,
 body[data-section="blocks"] .canvas-stage,
 body[data-section="notes"] .canvas-stage,
+body[data-section="game"] .canvas-stage,
 body[data-section="ai"] .canvas-stage {
   width: 100%;
   min-width: 0;
@@ -2609,8 +2613,341 @@ body[data-section="ai"] .canvas-stage {
   border: 1px solid rgba(184, 222, 48, 0.22);
 }
 
+.game-nav-item {
+  border: 1px solid rgba(78, 131, 199, 0.22);
+}
+
+.game-nav-item svg {
+  color: var(--blue);
+}
+
 .ai-nav-item svg {
   color: var(--accent);
+}
+
+.game-page {
+  display: grid;
+  gap: 18px;
+  max-width: 1220px;
+}
+
+.game-page-header {
+  align-items: center;
+}
+
+.game-stats {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.game-action-row {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 254, 250, 0.72);
+}
+
+.game-action-row .secondary-button,
+.game-action-row .primary-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.game-action-row svg {
+  width: 15px;
+}
+
+.game-project-select {
+  flex: 1 1 260px;
+}
+
+.game-panel {
+  display: grid;
+  gap: 15px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 10px 30px rgba(54, 50, 36, 0.05);
+}
+
+.game-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.game-panel h2,
+.game-subpanel h3 {
+  margin: 0;
+  font-family: Georgia, "Songti SC", serif;
+  font-weight: 600;
+}
+
+.game-panel h2 {
+  margin-top: 4px;
+  font-size: 20px;
+}
+
+.game-subpanel h3 {
+  font-size: 14px;
+}
+
+.game-form-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.game-form-grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.game-form-grid.point {
+  grid-template-columns: minmax(180px, 1.4fr) 120px 86px 86px minmax(150px, 1fr) minmax(150px, 1fr);
+}
+
+.game-form-grid.character,
+.game-form-grid.story {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.game-field {
+  display: grid;
+  gap: 7px;
+  color: #5d5b54;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.game-field input,
+.game-field textarea,
+.game-field select,
+.game-subpanel input,
+.game-subpanel textarea,
+.game-subpanel select,
+.game-inline-create input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fbfaf6;
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.game-field input,
+.game-field select,
+.game-subpanel input,
+.game-subpanel select,
+.game-inline-create input {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.game-field textarea,
+.game-subpanel textarea {
+  padding: 10px;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.game-subpanel {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.game-map-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.95fr) minmax(360px, 1.05fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.game-map-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.game-map-tree {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.game-map-tree button {
+  display: grid;
+  gap: 4px;
+  min-height: 54px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8f7f1;
+  cursor: pointer;
+  text-align: left;
+}
+
+.game-map-tree button.active {
+  border-color: #8aa9cc;
+  background: #edf4fb;
+}
+
+.game-map-tree span,
+.game-list span,
+.game-list small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.game-map-tree strong,
+.game-list strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.game-map-preview {
+  position: relative;
+  display: grid;
+  min-height: 320px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border: 1px solid #cfd8d4;
+  border-radius: 8px;
+  background:
+    linear-gradient(135deg, rgba(78, 131, 199, 0.14), rgba(199, 239, 59, 0.12)),
+    #edf0e6;
+}
+
+.game-map-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(38, 37, 33, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(38, 37, 33, 0.08) 1px, transparent 1px);
+  background-size: 10% 10%;
+}
+
+.game-map-title {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(38, 37, 33, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 254, 250, 0.88);
+}
+
+.game-map-title strong {
+  font-size: 12px;
+}
+
+.game-map-title span,
+.game-map-empty-hint {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.game-map-empty-hint {
+  place-self: center;
+  padding: 8px 10px;
+  border: 1px dashed rgba(38, 37, 33, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 254, 250, 0.75);
+}
+
+.game-map-marker {
+  position: absolute;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+  border: 3px solid #fffefa;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 8px 18px rgba(38, 37, 33, 0.22);
+  transform: translate(-50%, -50%);
+}
+
+.game-map-marker.region {
+  background: var(--lime-deep);
+}
+
+.game-map-marker.landmark {
+  background: var(--coral);
+}
+
+.game-map-marker.faction {
+  background: var(--violet);
+}
+
+.game-map-marker.event {
+  background: #c39a38;
+}
+
+.game-inline-create {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-self: end;
+}
+
+.game-list {
+  display: grid;
+  gap: 9px;
+}
+
+.game-list article {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfaf6;
+}
+
+.game-list.map-point-list article,
+.game-list.story-list article {
+  grid-template-columns: 1fr auto;
+}
+
+.game-list p {
+  margin: 5px 0;
+  color: #55534c;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
+.game-character-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--char-color);
+  color: #fff;
+  font-weight: 800;
+}
+
+.game-empty-list {
+  min-height: 72px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .ai-page {
@@ -5306,6 +5643,24 @@ body[data-empty-canvas="true"] .canvas-hint {
   .ai-prompt-card {
     grid-column: 1;
   }
+
+  .game-action-row,
+  .game-map-layout,
+  .game-form-grid.two,
+  .game-form-grid.point,
+  .game-form-grid.character,
+  .game-form-grid.story {
+    grid-template-columns: 1fr;
+  }
+
+  .game-action-row {
+    display: grid;
+    align-items: stretch;
+  }
+
+  .game-map-tree {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {
@@ -5417,6 +5772,28 @@ body[data-empty-canvas="true"] .canvas-hint {
 
   .template-grid {
     grid-template-columns: 1fr;
+  }
+
+  body[data-section="game"] .canvas-stage {
+    padding: 24px 14px 70px;
+  }
+
+  .game-panel {
+    padding: 14px;
+  }
+
+  .game-panel > header,
+  .game-list article,
+  .game-inline-create {
+    grid-template-columns: 1fr;
+  }
+
+  .game-panel > header {
+    display: grid;
+  }
+
+  .game-map-preview {
+    min-height: 230px;
   }
 
   .structure-fields {

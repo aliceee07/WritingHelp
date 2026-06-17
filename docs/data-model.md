@@ -110,7 +110,7 @@ target: "ai-markdown-review"
 - AI：读取结构化世界观、地图、人物和剧情画板，用于总结、补全、诊断或改写。
 - Markdown 渲染程序：把同一份 JSON 转成给人评审的文档。
 
-导出 JSON 必须保留稳定 ID、文本内容、引用关系和排序信息。它不包含工作区恢复所需的完整状态，不包含 UI 状态，不包含图片、图片引用、矢量绘图表现细节，也不承诺可被 Unity、Unreal 或自研引擎直接导入。未来如果需要引擎格式，应新增独立 `engine-export` 规格。
+导出 JSON 必须保留稳定 ID、文本内容、引用关系和排序信息。当前包含 `world`、`characters`、`storyBlocks` 和 `storyboards`：`storyBlocks` 保存剧情条目正文，`storyboards` 保存画板顺序和分组。它不包含工作区恢复所需的完整状态，不包含 UI 状态，不包含图片、图片引用、矢量绘图表现细节，也不承诺可被 Unity、Unreal 或自研引擎直接导入。未来如果需要引擎格式，应新增独立 `engine-export` 规格。
 
 ## 校验时机
 

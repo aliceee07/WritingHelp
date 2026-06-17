@@ -260,6 +260,17 @@ export interface GameContentExportCharacter {
   arc: string;
 }
 
+export interface GameContentExportStoryBlock {
+  id: string;
+  title: string;
+  summary: string;
+  characterIds: string[];
+  emotion: number;
+  emotionLabel?: string;
+  theory: string;
+  notes: string;
+}
+
 export interface GameContentExportStoryboard {
   id: string;
   name: string;
@@ -287,6 +298,7 @@ export interface GameContentExport {
     maps: GameContentExportMap[];
   };
   characters: GameContentExportCharacter[];
+  storyBlocks: GameContentExportStoryBlock[];
   storyboards: GameContentExportStoryboard[];
 }
 

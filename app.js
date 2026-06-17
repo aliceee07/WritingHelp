@@ -1479,6 +1479,10 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function createId(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 function createDefaultActs(count = 4, capacity = 10) {
   const templates = {
     3: [
@@ -1751,6 +1755,48 @@ function createLinearCanvas(name, acts = createDefaultActs(), blockIds = []) {
     })),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
+  };
+}
+
+function createEmptyGameModule() {
+  const worldMapId = createId("game-map-world");
+  return {
+    activeMapId: worldMapId,
+    world: {
+      overview: "",
+      history: {
+        summary: "",
+        eras: []
+      },
+      maps: [
+        {
+          id: worldMapId,
+          parentId: null,
+          level: "world",
+          name: "世界地图",
+          description: "",
+          points: []
+        }
+      ]
+    }
+  };
+}
+
+function createGameProject(name = "未命名游戏文案", logline = "") {
+  const now = new Date().toISOString();
+  const firstCanvas = createLinearCanvas("主线剧情画板", createDefaultActs(4, 10));
+  return {
+    id: createId("game"),
+    name,
+    logline,
+    storyBlocks: [],
+    canvases: [firstCanvas],
+    activeCanvasId: firstCanvas.id,
+    characters: [],
+    notes: [],
+    game: createEmptyGameModule(),
+    createdAt: now,
+    updatedAt: now
   };
 }
 
@@ -2099,6 +2145,14 @@ const state = {
 
 function currentProject() {
   return state.projects.find((project) => project.id === state.activeProjectId) || state.projects[0] || null;
+}
+
+function currentGameProject() {
+  return (
+    state.gameProjects.find((project) => project.id === state.activeGameProjectId) ||
+    state.gameProjects[0] ||
+    null
+  );
 }
 
 function currentCanvas() {
@@ -2666,7 +2720,9 @@ function createHistorySnapshot() {
   syncCurrentStateToDocument();
   return JSON.stringify({
     activeProjectId: state.activeProjectId,
-    projects: state.projects
+    projects: state.projects,
+    activeGameProjectId: state.activeGameProjectId,
+    gameProjects: state.gameProjects
   });
 }
 
@@ -2680,6 +2736,8 @@ function restoreHistorySnapshot(snapshot) {
   const parsed = JSON.parse(snapshot);
   state.projects = parsed.projects || [];
   state.activeProjectId = parsed.activeProjectId || state.projects[0]?.id || null;
+  state.gameProjects = parsed.gameProjects || [];
+  state.activeGameProjectId = parsed.activeGameProjectId || state.gameProjects[0]?.id || null;
   state.activeLayer = null;
   state.characterFilter = null;
   state.selectedBranchNodeId = null;
@@ -2793,15 +2851,16 @@ function syncCanvasChrome() {
 
 function syncSectionChrome() {
   const hasProject = Boolean(currentProject());
+  const hasGameProject = Boolean(currentGameProject());
   const hasCanvas = Boolean(currentCanvas());
   const canvas = currentCanvas();
   document.body.dataset.section = state.section;
-  document.body.dataset.emptyWorkspace = hasProject ? "false" : "true";
+  document.body.dataset.emptyWorkspace = hasProject || (state.section === "game" && hasGameProject) ? "false" : "true";
   document.body.dataset.emptyCanvas = hasProject && !hasCanvas ? "true" : "false";
   document.body.dataset.canvasType = canvas?.type || "none";
   document.querySelectorAll("[data-nav]").forEach((button) => {
     button.classList.toggle("active", button.dataset.nav === state.section);
-    button.disabled = !hasProject;
+    button.disabled = button.dataset.nav === "game" ? false : !hasProject;
   });
   document.querySelectorAll(".canvas-only:not(#activeFilter)").forEach((element) => {
     element.hidden = !hasCanvas || state.section !== "canvas";
@@ -2813,7 +2872,8 @@ function syncSectionChrome() {
     element.hidden = !hasCanvas || canvas.type !== "branch" || state.section !== "canvas";
   });
   els.activeFilter.hidden = !hasCanvas || canvas.type !== "linear" || state.section !== "canvas" || !state.characterFilter;
-  els.sectionToolbar.hidden = !hasProject || state.section === "canvas" || state.section === "ai";
+  els.sectionToolbar.hidden =
+    !hasProject || state.section === "canvas" || state.section === "ai" || state.section === "game";
   const supportsBulkSelection = state.section === "blocks" || state.section === "characters";
   const sectionItemCount =
     state.section === "blocks"
@@ -2835,6 +2895,11 @@ function syncSectionChrome() {
       button.disabled = !hasProject;
     }
   );
+  document
+    .querySelectorAll("[data-workspace-action='export-game-json'], [data-workspace-action='export-game-markdown']")
+    .forEach((button) => {
+      button.disabled = !hasGameProject;
+    });
   if (state.section === "characters") {
     els.sectionToolbarTitle.textContent = "角色档案";
     els.sectionToolbarSubtitle.textContent = "管理人物目标、冲突与故事线";
@@ -2857,6 +2922,16 @@ function render() {
   syncProjectChrome();
   syncCanvasChrome();
   syncSectionChrome();
+  if (state.section === "game") {
+    els.viewTitle.textContent = "游戏文案";
+    els.stage.style.transform = "none";
+    renderGamePage();
+    renderMinimap();
+    renderCompletion();
+    syncLayerUI();
+    els.analysisPanel.hidden = true;
+    return;
+  }
   if (!currentProject()) {
     els.viewTitle.textContent = "暂无画布";
     els.stage.style.transform = "none";
@@ -2889,6 +2964,7 @@ function render() {
     blocks: "剧情块库",
     characters: "角色档案",
     notes: "创作笔记",
+    game: "游戏文案",
     ai: "AI 剧本优化"
   };
   els.viewTitle.textContent = titles[state.section];
@@ -2977,6 +3053,809 @@ function renderEmptyWorkspace() {
     </div>
   `;
   document.querySelector("#emptyWorkspaceCreate").addEventListener("click", () => openProjectModal("create"));
+}
+
+function ensureGameProjectScaffold(project) {
+  if (!project) return false;
+  let changed = false;
+  project.storyBlocks = Array.isArray(project.storyBlocks) ? project.storyBlocks : [];
+  project.canvases = Array.isArray(project.canvases) ? project.canvases : [];
+  project.characters = Array.isArray(project.characters) ? project.characters : [];
+  project.notes = Array.isArray(project.notes) ? project.notes : [];
+  if (!project.game || typeof project.game !== "object") {
+    project.game = createEmptyGameModule();
+    changed = true;
+  }
+  project.game.world = project.game.world || createEmptyGameModule().world;
+  project.game.world.history = project.game.world.history || { summary: "", eras: [] };
+  project.game.world.history.eras = Array.isArray(project.game.world.history.eras)
+    ? project.game.world.history.eras
+    : [];
+  project.game.world.maps = Array.isArray(project.game.world.maps) ? project.game.world.maps : [];
+  if (!project.game.world.maps.length) {
+    const scaffold = createEmptyGameModule();
+    project.game.world.maps = scaffold.world.maps;
+    project.game.activeMapId = scaffold.activeMapId;
+    changed = true;
+  }
+  project.game.world.maps.forEach((map) => {
+    map.parentId = map.parentId ?? null;
+    map.points = Array.isArray(map.points) ? map.points : [];
+    map.points.forEach((point) => {
+      point.relatedCharacterIds = Array.isArray(point.relatedCharacterIds) ? point.relatedCharacterIds : [];
+      point.relatedStoryBlockIds = Array.isArray(point.relatedStoryBlockIds)
+        ? point.relatedStoryBlockIds
+        : [];
+    });
+  });
+  if (!project.game.world.maps.some((map) => map.id === project.game.activeMapId)) {
+    project.game.activeMapId = project.game.world.maps[0]?.id || null;
+    changed = true;
+  }
+  if (!project.canvases.length) {
+    const canvas = createLinearCanvas("主线剧情画板", createDefaultActs(4, 10));
+    project.canvases.push(canvas);
+    project.activeCanvasId = canvas.id;
+    changed = true;
+  }
+  if (!project.canvases.some((canvas) => canvas.id === project.activeCanvasId)) {
+    project.activeCanvasId = project.canvases[0]?.id || null;
+    changed = true;
+  }
+  if (changed) project.updatedAt = new Date().toISOString();
+  return changed;
+}
+
+function activeGameCanvas(project = currentGameProject()) {
+  if (!project) return null;
+  ensureGameProjectScaffold(project);
+  return project.canvases.find((canvas) => canvas.id === project.activeCanvasId) || project.canvases[0] || null;
+}
+
+function currentGameMap(project = currentGameProject()) {
+  if (!project) return null;
+  ensureGameProjectScaffold(project);
+  return (
+    project.game.world.maps.find((map) => map.id === project.game.activeMapId) ||
+    project.game.world.maps[0] ||
+    null
+  );
+}
+
+function gameMapLevelLabel(level) {
+  return { world: "世界", region: "大区域", local: "小区域" }[level] || level;
+}
+
+function gamePointKindLabel(kind) {
+  return {
+    region: "区域",
+    location: "地点",
+    landmark: "地标",
+    faction: "势力",
+    event: "事件"
+  }[kind] || kind;
+}
+
+function gameCanvasBlockIds(canvas) {
+  if (!canvas) return [];
+  if (canvas.type === "linear") {
+    return [...(canvas.placements || [])]
+      .sort((left, right) => left.order - right.order)
+      .map((placement) => placement.blockId);
+  }
+  return [...(canvas.nodes || [])]
+    .sort((left, right) => left.step - right.step || left.lane - right.lane)
+    .map((node) => node.blockId);
+}
+
+function gameStoryBlockById(project, blockId) {
+  return project?.storyBlocks?.find((block) => block.id === blockId) || null;
+}
+
+function touchGameProject(project) {
+  if (project) project.updatedAt = new Date().toISOString();
+}
+
+function createGameProjectAndOpen() {
+  pushHistory();
+  const project = createGameProject();
+  state.gameProjects.push(project);
+  state.activeGameProjectId = project.id;
+  state.section = "game";
+  closeDrawer();
+  render();
+  showToast("已创建游戏文案工作区");
+}
+
+function renderGamePage() {
+  const project = currentGameProject();
+  if (!project) {
+    els.stage.innerHTML = `
+      <div class="empty-workspace game-empty-state">
+        <div class="empty-workspace-mark">
+          <span></span><span></span><span></span>
+        </div>
+        <span class="eyebrow">GAME CONTENT</span>
+        <h1>从世界、人物和任务线开始搭建游戏文案</h1>
+        <p>游戏文案会保存在独立的 gameProjects 区域，不会混进现有剧情画布数据。地图只记录文字、坐标和可选矢量绘图，不保存大图片。</p>
+        <button class="primary-button" data-game-action="create-project">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          新建游戏文案
+        </button>
+      </div>
+    `;
+    bindGamePageInteractions();
+    return;
+  }
+
+  if (ensureGameProjectScaffold(project)) persistState();
+  state.activeGameProjectId = project.id;
+  const activeMap = currentGameMap(project);
+  const activeCanvas = activeGameCanvas(project);
+  const mapCount = project.game.world.maps.length;
+  const pointCount = project.game.world.maps.reduce((sum, map) => sum + map.points.length, 0);
+  const orderedBlocks = gameCanvasBlockIds(activeCanvas)
+    .map((blockId) => gameStoryBlockById(project, blockId))
+    .filter(Boolean);
+
+  els.stage.innerHTML = `
+    <div class="section-page game-page">
+      <header class="section-page-header game-page-header">
+        <div>
+          <span class="eyebrow">GAME CONTENT · AI MARKDOWN REVIEW</span>
+          <h1>${escapeHtml(project.name || "未命名游戏文案")}</h1>
+          <p>${escapeHtml(project.logline || "写下游戏的一句话体验承诺、核心冲突或主线目标。")}</p>
+        </div>
+        <div class="section-stats game-stats">
+          <div><strong>${mapCount}</strong><span>地图</span></div>
+          <div><strong>${pointCount}</strong><span>地图点</span></div>
+          <div><strong>${project.characters.length}</strong><span>人物</span></div>
+          <div><strong>${project.storyBlocks.length}</strong><span>剧情条目</span></div>
+        </div>
+      </header>
+
+      <div class="game-action-row">
+        <label class="game-field game-project-select">
+          <span>当前游戏文案</span>
+          <select data-game-field="active-project">
+            ${state.gameProjects
+              .map(
+                (item) =>
+                  `<option value="${escapeHtml(item.id)}" ${item.id === project.id ? "selected" : ""}>${escapeHtml(item.name || "未命名游戏文案")}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <button class="secondary-button" data-game-action="create-project">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          新建游戏文案
+        </button>
+        <button class="secondary-button" data-game-action="export-json">
+          <svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM9 8h5M9 12h7M9 16h4"/></svg>
+          导出 JSON
+        </button>
+        <button class="primary-button" data-game-action="export-md">
+          <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
+          导出评审稿
+        </button>
+      </div>
+
+      <section class="game-panel">
+        <header>
+          <div>
+            <span class="eyebrow">PROJECT</span>
+            <h2>项目基底</h2>
+          </div>
+        </header>
+        <div class="game-form-grid two">
+          <label class="game-field">
+            <span>名称</span>
+            <input data-game-field="project-name" value="${escapeHtml(project.name || "")}" />
+          </label>
+          <label class="game-field">
+            <span>一句话概念</span>
+            <input data-game-field="project-logline" value="${escapeHtml(project.logline || "")}" />
+          </label>
+        </div>
+      </section>
+
+      <section class="game-panel">
+        <header>
+          <div>
+            <span class="eyebrow">WORLD</span>
+            <h2>世界观与历史</h2>
+          </div>
+        </header>
+        <div class="game-form-grid two">
+          <label class="game-field">
+            <span>世界观概述</span>
+            <textarea data-game-field="world-overview" rows="7">${escapeHtml(project.game.world.overview || "")}</textarea>
+          </label>
+          <label class="game-field">
+            <span>世界历史概述</span>
+            <textarea data-game-field="history-summary" rows="7">${escapeHtml(project.game.world.history.summary || "")}</textarea>
+          </label>
+        </div>
+      </section>
+
+      <section class="game-panel game-map-panel">
+        <header>
+          <div>
+            <span class="eyebrow">MAP</span>
+            <h2>三级世界地图</h2>
+          </div>
+          <button class="secondary-button" data-game-action="add-child-map" ${activeMap?.level === "local" ? "disabled" : ""}>
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            新建下钻地图
+          </button>
+        </header>
+        <div class="game-map-layout">
+          <div class="game-map-editor">
+            <div class="game-form-grid two">
+              <label class="game-field">
+                <span>当前地图</span>
+                <select data-game-field="active-map">
+                  ${project.game.world.maps
+                    .map(
+                      (map) =>
+                        `<option value="${escapeHtml(map.id)}" ${map.id === activeMap?.id ? "selected" : ""}>${gameMapLevelLabel(map.level)} · ${escapeHtml(map.name || "未命名地图")}</option>`
+                    )
+                    .join("")}
+                </select>
+              </label>
+              <label class="game-field">
+                <span>地图名称</span>
+                <input data-game-field="map-name" value="${escapeHtml(activeMap?.name || "")}" />
+              </label>
+            </div>
+            <label class="game-field">
+              <span>地图说明</span>
+              <textarea data-game-field="map-description" rows="4">${escapeHtml(activeMap?.description || "")}</textarea>
+            </label>
+            <div class="game-map-tree">
+              ${project.game.world.maps
+                .map(
+                  (map) => `
+                    <button class="${map.id === activeMap?.id ? "active" : ""}" data-game-map-select="${escapeHtml(map.id)}">
+                      <span>${gameMapLevelLabel(map.level)}</span>
+                      <strong>${escapeHtml(map.name || "未命名地图")}</strong>
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          </div>
+          ${renderGameMapPreview(activeMap)}
+        </div>
+        ${renderGameMapPointForm(project, activeMap)}
+        ${renderGameMapPointList(project, activeMap)}
+      </section>
+
+      <section class="game-panel">
+        <header>
+          <div>
+            <span class="eyebrow">CHARACTERS</span>
+            <h2>人物</h2>
+          </div>
+        </header>
+        ${renderGameCharacterForm()}
+        ${renderGameCharacterList(project)}
+      </section>
+
+      <section class="game-panel">
+        <header>
+          <div>
+            <span class="eyebrow">STORYBOARDS</span>
+            <h2>剧情画板与条目</h2>
+          </div>
+        </header>
+        <div class="game-form-grid two">
+          <label class="game-field">
+            <span>当前剧情画板</span>
+            <select data-game-field="active-storyboard">
+              ${project.canvases
+                .map(
+                  (canvas) =>
+                    `<option value="${escapeHtml(canvas.id)}" ${canvas.id === activeCanvas?.id ? "selected" : ""}>${escapeHtml(canvas.name || "未命名画板")}</option>`
+                )
+                .join("")}
+            </select>
+          </label>
+          <div class="game-inline-create">
+            <input data-game-input="storyboard-name" placeholder="新剧情画板名称" />
+            <button class="secondary-button" data-game-action="add-storyboard">新建画板</button>
+          </div>
+        </div>
+        ${renderGameStoryBlockForm(project, activeCanvas)}
+        <div class="game-list story-list">
+          ${
+            orderedBlocks.length
+              ? orderedBlocks.map((block, index) => renderGameStoryBlock(project, block, index)).join("")
+              : '<div class="game-empty-list">当前剧情画板还没有条目。</div>'
+          }
+        </div>
+      </section>
+    </div>
+  `;
+  bindGamePageInteractions();
+}
+
+function renderGameMapPreview(map) {
+  if (!map) return '<div class="game-map-preview"><span>暂无地图</span></div>';
+  return `
+    <div class="game-map-preview" aria-label="${escapeHtml(map.name || "地图预览")}">
+      <div class="game-map-grid"></div>
+      <div class="game-map-title">
+        <strong>${escapeHtml(map.name || "未命名地图")}</strong>
+        <span>${gameMapLevelLabel(map.level)}</span>
+      </div>
+      ${
+        map.points.length
+          ? map.points
+              .map(
+                (point) => `
+                  <span
+                    class="game-map-marker ${escapeHtml(point.kind)}"
+                    style="left:${Math.max(0, Math.min(1, Number(point.x) || 0)) * 100}%;top:${Math.max(0, Math.min(1, Number(point.y) || 0)) * 100}%"
+                    title="${escapeHtml(point.name)}"
+                  ></span>
+                `
+              )
+              .join("")
+          : '<span class="game-map-empty-hint">添加地图点后会显示坐标位置</span>'
+      }
+    </div>
+  `;
+}
+
+function renderGameMapPointForm(project, map) {
+  const characterOptions = project.characters
+    .map((character) => `<option value="${escapeHtml(character.id)}">${escapeHtml(character.name)}</option>`)
+    .join("");
+  const blockOptions = project.storyBlocks
+    .map((block) => `<option value="${escapeHtml(block.id)}">${escapeHtml(block.title)}</option>`)
+    .join("");
+  return `
+    <div class="game-subpanel">
+      <h3>新增地图点</h3>
+      <div class="game-form-grid point">
+        <input data-game-input="point-name" placeholder="地点 / 势力 / 事件名称" ${map ? "" : "disabled"} />
+        <select data-game-input="point-kind" ${map ? "" : "disabled"}>
+          <option value="location">地点</option>
+          <option value="region">区域</option>
+          <option value="landmark">地标</option>
+          <option value="faction">势力</option>
+          <option value="event">事件</option>
+        </select>
+        <input data-game-input="point-x" type="number" min="0" max="100" value="50" ${map ? "" : "disabled"} />
+        <input data-game-input="point-y" type="number" min="0" max="100" value="50" ${map ? "" : "disabled"} />
+        <select data-game-input="point-character" ${map ? "" : "disabled"}>
+          <option value="">不关联人物</option>
+          ${characterOptions}
+        </select>
+        <select data-game-input="point-block" ${map ? "" : "disabled"}>
+          <option value="">不关联剧情</option>
+          ${blockOptions}
+        </select>
+      </div>
+      <textarea data-game-input="point-description" rows="3" placeholder="写下这个点的叙事功能、可探索信息或任务钩子" ${map ? "" : "disabled"}></textarea>
+      <button class="primary-button" data-game-action="add-point" ${map ? "" : "disabled"}>添加地图点</button>
+    </div>
+  `;
+}
+
+function renderGameMapPointList(project, map) {
+  if (!map) return "";
+  if (!map.points.length) return '<div class="game-empty-list">当前地图还没有地图点。</div>';
+  return `
+    <div class="game-list map-point-list">
+      ${map.points
+        .map((point) => {
+          const characters = point.relatedCharacterIds
+            .map((id) => project.characters.find((character) => character.id === id)?.name)
+            .filter(Boolean);
+          const blocks = point.relatedStoryBlockIds
+            .map((id) => project.storyBlocks.find((block) => block.id === id)?.title)
+            .filter(Boolean);
+          return `
+            <article>
+              <div>
+                <span>${gamePointKindLabel(point.kind)} · ${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%</span>
+                <strong>${escapeHtml(point.name || "未命名地图点")}</strong>
+                <p>${escapeHtml(point.description || "暂无说明")}</p>
+                <small>${escapeHtml([...characters, ...blocks].join(" / ") || "暂无关联")}</small>
+              </div>
+              <button class="danger-button" data-delete-game-point="${escapeHtml(point.id)}">删除</button>
+            </article>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+function renderGameCharacterForm() {
+  return `
+    <div class="game-subpanel">
+      <h3>新增人物</h3>
+      <div class="game-form-grid character">
+        <input data-game-input="character-name" placeholder="人物名称" />
+        <input data-game-input="character-role" placeholder="定位 / 阵营 / 职责" />
+        <input data-game-input="character-goal" placeholder="外在目标" />
+        <input data-game-input="character-conflict" placeholder="内在冲突" />
+      </div>
+      <textarea data-game-input="character-arc" rows="3" placeholder="人物弧光或关键变化"></textarea>
+      <button class="primary-button" data-game-action="add-character">添加人物</button>
+    </div>
+  `;
+}
+
+function renderGameCharacterList(project) {
+  if (!project.characters.length) return '<div class="game-empty-list">还没有人物。</div>';
+  return `
+    <div class="game-list character-list">
+      ${project.characters
+        .map(
+          (character) => `
+            <article>
+              <span class="game-character-avatar" style="--char-color:${escapeHtml(character.color || "#4e83c7")}">${escapeHtml(character.short || character.name.charAt(0) || "?")}</span>
+              <div>
+                <strong>${escapeHtml(character.name || "未命名人物")}</strong>
+                <p>${escapeHtml(character.role || "暂无定位")}</p>
+                <small>${escapeHtml(character.goal || "暂无目标")} · ${escapeHtml(character.conflict || "暂无冲突")}</small>
+              </div>
+              <button class="danger-button" data-delete-game-character="${escapeHtml(character.id)}">删除</button>
+            </article>
+          `
+        )
+        .join("")}
+    </div>
+  `;
+}
+
+function renderGameStoryBlockForm(project, canvas) {
+  const characterOptions = project.characters
+    .map((character) => `<option value="${escapeHtml(character.id)}">${escapeHtml(character.name)}</option>`)
+    .join("");
+  return `
+    <div class="game-subpanel">
+      <h3>新增剧情条目</h3>
+      <div class="game-form-grid story">
+        <input data-game-input="story-title" placeholder="剧情条目标题" />
+        <select data-game-input="story-character">
+          <option value="">不关联人物</option>
+          ${characterOptions}
+        </select>
+        <select data-game-input="story-canvas">
+          ${project.canvases
+            .map(
+              (item) =>
+                `<option value="${escapeHtml(item.id)}" ${item.id === canvas?.id ? "selected" : ""}>${escapeHtml(item.name || "未命名画板")}</option>`
+            )
+            .join("")}
+        </select>
+      </div>
+      <textarea data-game-input="story-summary" rows="4" placeholder="写下任务目标、玩家行动、冲突或叙事功能"></textarea>
+      <button class="primary-button" data-game-action="add-story-block">添加到剧情画板</button>
+    </div>
+  `;
+}
+
+function renderGameStoryBlock(project, block, index) {
+  const characterNames = block.characters
+    .map((id) => project.characters.find((character) => character.id === id)?.name)
+    .filter(Boolean);
+  return `
+    <article>
+      <div>
+        <span>剧情 ${String(index + 1).padStart(2, "0")} · ${escapeHtml(block.theory || "未标记")}</span>
+        <strong>${escapeHtml(block.title || "未命名剧情")}</strong>
+        <p>${escapeHtml(block.summary || "暂无梗概")}</p>
+        <small>${escapeHtml(characterNames.join(" / ") || "暂无人物")} · 情绪 ${escapeHtml(emotionText(block))}</small>
+      </div>
+      <button class="danger-button" data-delete-game-story-block="${escapeHtml(block.id)}">删除</button>
+    </article>
+  `;
+}
+
+function bindGamePageInteractions() {
+  els.stage.querySelectorAll("[data-game-action='create-project']").forEach((button) => {
+    button.addEventListener("click", createGameProjectAndOpen);
+  });
+  els.stage.querySelectorAll("[data-game-action='export-json']").forEach((button) => {
+    button.addEventListener("click", exportGameJson);
+  });
+  els.stage.querySelectorAll("[data-game-action='export-md']").forEach((button) => {
+    button.addEventListener("click", exportGameMarkdown);
+  });
+  els.stage.querySelectorAll("[data-game-field]").forEach((field) => {
+    field.addEventListener("input", updateGameField);
+    field.addEventListener("change", updateGameField);
+  });
+  els.stage.querySelectorAll("[data-game-map-select]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const project = currentGameProject();
+      if (!project) return;
+      project.game.activeMapId = button.dataset.gameMapSelect;
+      touchGameProject(project);
+      render();
+    });
+  });
+  els.stage.querySelector("[data-game-action='add-child-map']")?.addEventListener("click", addChildGameMap);
+  els.stage.querySelector("[data-game-action='add-point']")?.addEventListener("click", addGameMapPoint);
+  els.stage.querySelectorAll("[data-delete-game-point]").forEach((button) => {
+    button.addEventListener("click", () => deleteGameMapPoint(button.dataset.deleteGamePoint));
+  });
+  els.stage.querySelector("[data-game-action='add-character']")?.addEventListener("click", addGameCharacter);
+  els.stage.querySelectorAll("[data-delete-game-character]").forEach((button) => {
+    button.addEventListener("click", () => deleteGameCharacter(button.dataset.deleteGameCharacter));
+  });
+  els.stage.querySelector("[data-game-action='add-storyboard']")?.addEventListener("click", addGameStoryboard);
+  els.stage.querySelector("[data-game-action='add-story-block']")?.addEventListener("click", addGameStoryBlock);
+  els.stage.querySelectorAll("[data-delete-game-story-block]").forEach((button) => {
+    button.addEventListener("click", () => deleteGameStoryBlock(button.dataset.deleteGameStoryBlock));
+  });
+}
+
+function updateGameField(event) {
+  const project = currentGameProject();
+  if (!project) return;
+  const field = event.currentTarget;
+  const value = field.value;
+  if (field.dataset.gameField === "active-project") {
+    state.activeGameProjectId = value;
+    render();
+    return;
+  }
+  if (field.dataset.gameField === "active-map") {
+    project.game.activeMapId = value;
+    touchGameProject(project);
+    render();
+    return;
+  }
+  if (field.dataset.gameField === "active-storyboard") {
+    project.activeCanvasId = value;
+    touchGameProject(project);
+    render();
+    return;
+  }
+  const map = currentGameMap(project);
+  if (field.dataset.gameField === "project-name") project.name = value.trim() || "未命名游戏文案";
+  if (field.dataset.gameField === "project-logline") project.logline = value.trim();
+  if (field.dataset.gameField === "world-overview") project.game.world.overview = value.trim();
+  if (field.dataset.gameField === "history-summary") project.game.world.history.summary = value.trim();
+  if (field.dataset.gameField === "map-name" && map) map.name = value.trim() || "未命名地图";
+  if (field.dataset.gameField === "map-description" && map) map.description = value.trim();
+  touchGameProject(project);
+  persistState();
+}
+
+function gameInput(name) {
+  return els.stage.querySelector(`[data-game-input='${name}']`);
+}
+
+function addChildGameMap() {
+  const project = currentGameProject();
+  const parent = currentGameMap(project);
+  if (!project || !parent || parent.level === "local") return;
+  pushHistory();
+  const level = parent.level === "world" ? "region" : "local";
+  const map = {
+    id: createId(`game-map-${level}`),
+    parentId: parent.id,
+    level,
+    name: level === "region" ? "新大区域" : "新小区域",
+    description: "",
+    points: []
+  };
+  project.game.world.maps.push(map);
+  project.game.activeMapId = map.id;
+  touchGameProject(project);
+  render();
+  showToast(`已创建${gameMapLevelLabel(level)}地图`);
+}
+
+function addGameMapPoint() {
+  const project = currentGameProject();
+  const map = currentGameMap(project);
+  if (!project || !map) return;
+  const name = gameInput("point-name")?.value.trim();
+  if (!name) {
+    showToast("请先填写地图点名称");
+    return;
+  }
+  pushHistory();
+  const characterId = gameInput("point-character")?.value || "";
+  const blockId = gameInput("point-block")?.value || "";
+  map.points.push({
+    id: createId("game-point"),
+    name,
+    x: Math.max(0, Math.min(100, Number(gameInput("point-x")?.value) || 0)) / 100,
+    y: Math.max(0, Math.min(100, Number(gameInput("point-y")?.value) || 0)) / 100,
+    kind: gameInput("point-kind")?.value || "location",
+    description: gameInput("point-description")?.value.trim() || "",
+    relatedCharacterIds: characterId ? [characterId] : [],
+    relatedStoryBlockIds: blockId ? [blockId] : []
+  });
+  touchGameProject(project);
+  render();
+  showToast("地图点已添加");
+}
+
+function deleteGameMapPoint(pointId) {
+  const project = currentGameProject();
+  const map = currentGameMap(project);
+  if (!project || !map || !pointId) return;
+  pushHistory();
+  map.points = map.points.filter((point) => point.id !== pointId);
+  touchGameProject(project);
+  render();
+  showToast("地图点已删除");
+}
+
+function addGameCharacter() {
+  const project = currentGameProject();
+  if (!project) return;
+  const name = gameInput("character-name")?.value.trim();
+  if (!name) {
+    showToast("请先填写人物名称");
+    return;
+  }
+  const colors = ["#4e83c7", "#e56f56", "#7458d8", "#769616", "#c39a38", "#3f8f78"];
+  pushHistory();
+  project.characters.push({
+    id: createId("game-character"),
+    name,
+    short: name.charAt(0),
+    color: colors[project.characters.length % colors.length],
+    role: gameInput("character-role")?.value.trim() || "",
+    goal: gameInput("character-goal")?.value.trim() || "",
+    conflict: gameInput("character-conflict")?.value.trim() || "",
+    arc: gameInput("character-arc")?.value.trim() || ""
+  });
+  touchGameProject(project);
+  render();
+  showToast("人物已添加");
+}
+
+function deleteGameCharacter(characterId) {
+  const project = currentGameProject();
+  if (!project || !characterId) return;
+  pushHistory();
+  project.characters = project.characters.filter((character) => character.id !== characterId);
+  project.storyBlocks.forEach((block) => {
+    block.characters = block.characters.filter((id) => id !== characterId);
+  });
+  project.game.world.maps.forEach((map) => {
+    map.points.forEach((point) => {
+      point.relatedCharacterIds = point.relatedCharacterIds.filter((id) => id !== characterId);
+    });
+  });
+  touchGameProject(project);
+  render();
+  showToast("人物已删除");
+}
+
+function addGameStoryboard() {
+  const project = currentGameProject();
+  if (!project) return;
+  const name = gameInput("storyboard-name")?.value.trim() || "新剧情画板";
+  pushHistory();
+  const canvas = createLinearCanvas(name, createDefaultActs(4, 10));
+  project.canvases.push(canvas);
+  project.activeCanvasId = canvas.id;
+  touchGameProject(project);
+  render();
+  showToast("剧情画板已创建");
+}
+
+function addGameStoryBlock() {
+  const project = currentGameProject();
+  if (!project) return;
+  const title = gameInput("story-title")?.value.trim();
+  if (!title) {
+    showToast("请先填写剧情条目标题");
+    return;
+  }
+  const canvasId = gameInput("story-canvas")?.value || project.activeCanvasId;
+  const canvas = project.canvases.find((item) => item.id === canvasId) || activeGameCanvas(project);
+  if (!canvas || canvas.type !== "linear") {
+    showToast("当前版本先支持线性游戏剧情画板");
+    return;
+  }
+  pushHistory();
+  const characterId = gameInput("story-character")?.value || "";
+  const block = {
+    id: createId("game-block"),
+    title,
+    summary: gameInput("story-summary")?.value.trim() || "",
+    characters: characterId ? [characterId] : [],
+    emotion: 0,
+    theory: "未标记",
+    notes: ""
+  };
+  project.storyBlocks.push(block);
+  canvas.placements.push({
+    id: createId("game-placement"),
+    blockId: block.id,
+    act: 0,
+    order: canvas.placements.length
+  });
+  project.activeCanvasId = canvas.id;
+  touchGameProject(project);
+  render();
+  showToast("剧情条目已添加");
+}
+
+function deleteGameStoryBlock(blockId) {
+  const project = currentGameProject();
+  if (!project || !blockId) return;
+  pushHistory();
+  project.storyBlocks = project.storyBlocks.filter((block) => block.id !== blockId);
+  project.canvases.forEach((canvas) => {
+    if (canvas.type === "linear") {
+      canvas.placements = canvas.placements
+        .filter((placement) => placement.blockId !== blockId)
+        .map((placement, order) => ({ ...placement, order }));
+    } else {
+      const removedNodeIds = new Set(canvas.nodes.filter((node) => node.blockId === blockId).map((node) => node.id));
+      canvas.nodes = canvas.nodes.filter((node) => node.blockId !== blockId);
+      canvas.edges = canvas.edges.filter(
+        (edge) => !removedNodeIds.has(edge.from) && !removedNodeIds.has(edge.to)
+      );
+      canvas.routeSelections = Object.fromEntries(
+        Object.entries(canvas.routeSelections || {}).filter(([, edgeId]) =>
+          canvas.edges.some((edge) => edge.id === edgeId)
+        )
+      );
+    }
+  });
+  project.game.world.maps.forEach((map) => {
+    map.points.forEach((point) => {
+      point.relatedStoryBlockIds = point.relatedStoryBlockIds.filter((id) => id !== blockId);
+    });
+  });
+  touchGameProject(project);
+  render();
+  showToast("剧情条目已删除");
+}
+
+function exportGameJson() {
+  const project = currentGameProject();
+  if (!project) {
+    showToast("请先创建游戏文案");
+    return;
+  }
+  ensureGameProjectScaffold(project);
+  if (!persistState()) {
+    showToast("当前数据校验失败，无法导出游戏 JSON");
+    return;
+  }
+  const exportData = window.actCanvasRuntime.generateGameContentExport(project, state.schemaVersion);
+  downloadBlob(
+    new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json;charset=utf-8" }),
+    `${safeFilenamePart(project.name)}-游戏文案.json`
+  );
+  els.workspaceMenu.hidden = true;
+  showToast("游戏 JSON 已导出");
+}
+
+function exportGameMarkdown() {
+  const project = currentGameProject();
+  if (!project) {
+    showToast("请先创建游戏文案");
+    return;
+  }
+  ensureGameProjectScaffold(project);
+  if (!persistState()) {
+    showToast("当前数据校验失败，无法导出游戏评审稿");
+    return;
+  }
+  const exportData = window.actCanvasRuntime.generateGameContentExport(project, state.schemaVersion);
+  const markdown = window.actCanvasRuntime.generateGameContentMarkdown(exportData);
+  downloadTextFile(markdown, `${safeFilenamePart(project.name)}-游戏文案评审稿.md`, "text/markdown;charset=utf-8");
+  els.workspaceMenu.hidden = true;
+  showToast("游戏评审稿已导出");
 }
 
 function canvasBlockUsage(canvas, blockId) {
@@ -6257,9 +7136,12 @@ document.querySelectorAll("[data-workspace-action]").forEach((button) => {
     const action = button.dataset.workspaceAction;
     if (action === "project-settings") openProjectModal("edit");
     if (action === "new-project") openProjectModal("create");
+    if (action === "new-game-project") createGameProjectAndOpen();
     if (action === "delete-project" && currentProject()) openDeleteProjectModal(currentProject().id);
     if (action === "export-manuscript") exportStoryManuscript();
     if (action === "export") exportWorkspace();
+    if (action === "export-game-json") exportGameJson();
+    if (action === "export-game-markdown") exportGameMarkdown();
     if (action === "snapshots") void openSnapshotModal();
     if (action === "import") {
       if (blockAiTaskAction()) return;
