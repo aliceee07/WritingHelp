@@ -91,6 +91,8 @@ WorkspaceDocument
 - `region`：区域地图，父级必须是 `world`。
 - `local`：局部地图，父级必须是 `region`。
 
+地图可以保存可选的 `timeSlice`，用于同一世界在不同历史时期之间切换，例如“约公元前4000-前1000”或“1492-1700”。`timeSlice` 不改变三级地图层级，只提供时间维度标签。
+
 地图点使用 0 到 1 的归一化坐标，避免容器尺寸变化造成点位错乱。地图点可以关联同一游戏项目内的人物、剧情块或下钻地图。
 
 工作区 JSON 绝对不保存大图片、图片 URL、图片 assetId 或本地图片引用。地图只能保存文本、点位和可选轻量矢量绘图数据。
@@ -110,7 +112,7 @@ target: "ai-markdown-review"
 - AI：读取结构化世界观、地图、人物和剧情画板，用于总结、补全、诊断或改写。
 - Markdown 渲染程序：把同一份 JSON 转成给人评审的文档。
 
-导出 JSON 必须保留稳定 ID、文本内容、引用关系和排序信息。当前包含 `world`、`characters`、`storyBlocks` 和 `storyboards`：`storyBlocks` 保存剧情条目正文，`storyboards` 保存画板顺序和分组。它不包含工作区恢复所需的完整状态，不包含 UI 状态，不包含图片、图片引用、矢量绘图表现细节，也不承诺可被 Unity、Unreal 或自研引擎直接导入。未来如果需要引擎格式，应新增独立 `engine-export` 规格。
+导出 JSON 必须保留稳定 ID、文本内容、引用关系和排序信息。当前包含 `world`、`characters`、`storyBlocks` 和 `storyboards`：`world.maps` 会保留地图层级、父级、可选时间切片、地图点坐标和语义引用；`storyBlocks` 保存剧情条目正文，`storyboards` 保存画板顺序和分组。它不包含工作区恢复所需的完整状态，不包含 UI 状态，不包含图片、图片引用、矢量绘图表现细节，也不承诺可被 Unity、Unreal 或自研引擎直接导入。未来如果需要引擎格式，应新增独立 `engine-export` 规格。
 
 ## 校验时机
 

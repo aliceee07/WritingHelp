@@ -10,6 +10,7 @@
 - `docs/data-model.md`：当前 schema v8 的并列剧情/游戏实体、引用和不变量。
 - `docs/storage-and-recovery.md`：IndexedDB、迁移、自动保存、快照和备份规则。
 - `docs/testing.md`：测试命令、覆盖范围和新增功能测试要求。
+- `docs/project-status.md`：当前项目健康度、已知风险、渐进处理顺序和提交前检查。
 
 ## 当前事实
 
@@ -18,6 +19,7 @@
 - `docs/storage-and-recovery.md`
 - `docs/testing.md`
 - `docs/adr-0001-local-first-single-user.md`
+- `docs/project-status.md`
 
 ## 计划与路线
 

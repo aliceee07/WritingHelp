@@ -9,7 +9,7 @@ import type { BranchCanvas, WorkspaceDocument } from "../../src/domain/types";
 
 function fixture(): WorkspaceDocument {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     revision: 1,
     activeProjectId: "project-1",
     projects: [
@@ -70,7 +70,9 @@ function fixture(): WorkspaceDocument {
         createdAt: "2026-06-12T00:00:00.000Z",
         updatedAt: "2026-06-12T00:00:00.000Z"
       }
-    ]
+    ],
+    activeGameProjectId: null,
+    gameProjects: []
   };
 }
 

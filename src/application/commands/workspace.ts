@@ -13,6 +13,7 @@ import type {
 
 export type WorkspaceCommand =
   | { type: "delete-project"; projectId: string }
+  | { type: "delete-game-project"; projectId: string }
   | { type: "delete-canvas"; projectId: string; canvasId: string }
   | { type: "delete-story-block"; projectId: string; blockId: string }
   | { type: "delete-story-blocks"; projectId: string; blockIds: string[] }
@@ -195,6 +196,17 @@ export function executeWorkspaceCommand(
     if (document.activeProjectId === command.projectId) {
       document.activeProjectId =
         document.projects[index]?.id || document.projects[index - 1]?.id || null;
+    }
+  }
+
+  if (command.type === "delete-game-project") {
+    document.gameProjects = Array.isArray(document.gameProjects) ? document.gameProjects : [];
+    const index = document.gameProjects.findIndex((project) => project.id === command.projectId);
+    if (index < 0) throw new Error(`游戏文案 ${command.projectId} 不存在`);
+    document.gameProjects.splice(index, 1);
+    if (document.activeGameProjectId === command.projectId) {
+      document.activeGameProjectId =
+        document.gameProjects[index]?.id || document.gameProjects[index - 1]?.id || null;
     }
   }
 

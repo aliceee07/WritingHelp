@@ -5,10 +5,12 @@ import type { WorkspaceRepository } from "../../src/persistence/indexeddb-reposi
 
 function document(name: string): WorkspaceDocument {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     revision: 0,
     activeProjectId: null,
     projects: [],
+    activeGameProjectId: null,
+    gameProjects: [],
     marker: name
   } as WorkspaceDocument;
 }

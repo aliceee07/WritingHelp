@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { executeWorkspaceCommand } from "../../src/application/commands/workspace";
-import type { WorkspaceDocument } from "../../src/domain/types";
+import type { GameProject, WorkspaceDocument } from "../../src/domain/types";
 
 function fixture(): WorkspaceDocument {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     revision: 1,
     activeProjectId: "project-1",
     projects: [
@@ -67,7 +67,45 @@ function fixture(): WorkspaceDocument {
         createdAt: "2026-06-10T00:00:00.000Z",
         updatedAt: "2026-06-10T00:00:00.000Z"
       }
-    ]
+    ],
+    activeGameProjectId: null,
+    gameProjects: []
+  };
+}
+
+function gameProject(id: string, name: string): GameProject {
+  const mapId = `${id}-map`;
+  return {
+    id,
+    name,
+    logline: "",
+    storyBlocks: [],
+    canvases: [],
+    activeCanvasId: null,
+    characters: [],
+    notes: [],
+    game: {
+      activeMapId: mapId,
+      world: {
+        overview: "",
+        history: {
+          summary: "",
+          eras: []
+        },
+        maps: [
+          {
+            id: mapId,
+            parentId: null,
+            level: "world",
+            name: "世界地图",
+            description: "",
+            points: []
+          }
+        ]
+      }
+    },
+    createdAt: "2026-06-10T00:00:00.000Z",
+    updatedAt: "2026-06-10T00:00:00.000Z"
   };
 }
 
@@ -202,6 +240,23 @@ describe("workspace commands", () => {
     });
     expect(result.projects[0].characters).toEqual([]);
     expect(result.projects[0].storyBlocks[0].characters).toEqual([]);
+  });
+
+  test("deletes a game project without touching story projects", () => {
+    const source: WorkspaceDocument = {
+      ...fixture(),
+      schemaVersion: 8,
+      activeGameProjectId: "game-1",
+      gameProjects: [gameProject("game-1", "Game One"), gameProject("game-2", "Game Two")]
+    };
+    const result = executeWorkspaceCommand(source, {
+      type: "delete-game-project",
+      projectId: "game-1"
+    });
+    expect(result.projects.map((project) => project.id)).toEqual(["project-1"]);
+    expect(result.gameProjects.map((project) => project.id)).toEqual(["game-2"]);
+    expect(result.activeGameProjectId).toBe("game-2");
+    expect(source.gameProjects).toHaveLength(2);
   });
 
   test("bulk deletes story blocks and all canvas references atomically", () => {

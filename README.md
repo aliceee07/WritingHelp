@@ -74,6 +74,7 @@ npm run check
 更多说明见：
 
 - [文档地图](docs/README.md)
+- [项目现状](docs/project-status.md)
 - [AI 工作流](docs/ai-workflow.md)
 - [架构说明](docs/architecture.md)
 - [数据模型与一致性规则](docs/data-model.md)

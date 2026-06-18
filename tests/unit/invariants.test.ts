@@ -4,7 +4,7 @@ import type { WorkspaceDocument } from "../../src/domain/types";
 
 function workspace(): WorkspaceDocument {
   return {
-    schemaVersion: 7,
+    schemaVersion: 8,
     revision: 1,
     activeProjectId: "project-1",
     projects: [
@@ -59,13 +59,34 @@ function workspace(): WorkspaceDocument {
         createdAt: "2026-06-10T00:00:00.000Z",
         updatedAt: "2026-06-10T00:00:00.000Z"
       }
-    ]
+    ],
+    activeGameProjectId: null,
+    gameProjects: []
   };
 }
 
 describe("validateWorkspaceDocument", () => {
   test("accepts a consistent workspace", () => {
     expect(validateWorkspaceDocument(workspace())).toEqual({ valid: true, issues: [] });
+  });
+
+  test("rejects unsupported schemas and missing game project fields", () => {
+    const document = {
+      ...workspace(),
+      schemaVersion: 9,
+      gameProjects: undefined
+    } as unknown as WorkspaceDocument;
+    const codes = validateWorkspaceDocument(document).issues.map((issue) => issue.code);
+    expect(codes).toContain("unsupported-schema-version");
+    expect(codes).toContain("missing-game-projects");
+
+    const missingActive = {
+      ...workspace(),
+      activeGameProjectId: undefined
+    } as unknown as WorkspaceDocument;
+    expect(validateWorkspaceDocument(missingActive).issues.map((issue) => issue.code)).toContain(
+      "missing-active-game-project"
+    );
   });
 
   test("rejects duplicate and orphan references", () => {
@@ -262,5 +283,60 @@ describe("validateWorkspaceDocument", () => {
     expect(codes).toContain("orphan-linked-map");
     expect(codes).toContain("orphan-map-character");
     expect(codes).toContain("orphan-map-story-block");
+  });
+
+  test("returns validation issues instead of throwing for malformed list items", () => {
+    const document = {
+      ...workspace(),
+      projects: [
+        null,
+        {
+          ...workspace().projects[0],
+          storyBlocks: [null],
+          canvases: [null],
+          notes: [null]
+        }
+      ],
+      gameProjects: [
+        null,
+        {
+          id: "game-1",
+          name: "Game",
+          logline: "",
+          storyBlocks: [],
+          canvases: [],
+          activeCanvasId: null,
+          characters: [],
+          notes: [],
+          game: {
+            activeMapId: null,
+            world: {
+              overview: "",
+              history: { summary: "", eras: [] },
+              maps: [
+                null,
+                {
+                  id: "map-world",
+                  parentId: null,
+                  level: "world",
+                  name: "World",
+                  description: "",
+                  points: [null]
+                }
+              ]
+            }
+          },
+          createdAt: "2026-06-17T00:00:00.000Z",
+          updatedAt: "2026-06-17T00:00:00.000Z"
+        }
+      ]
+    };
+
+    expect(() => validateWorkspaceDocument(document)).not.toThrow();
+    const codes = validateWorkspaceDocument(document).issues.map((issue) => issue.code);
+    expect(codes).toContain("invalid-project");
+    expect(codes).toContain("invalid-item");
+    expect(codes).toContain("invalid-canvas");
+    expect(codes).toContain("invalid-map-point");
   });
 });

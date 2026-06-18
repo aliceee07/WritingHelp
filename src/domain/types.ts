@@ -1,5 +1,5 @@
 export type CanvasType = "linear" | "branch";
-export type WorkspaceSchemaVersion = 7 | 8;
+export type WorkspaceSchemaVersion = 8;
 export type GameMapLevel = "world" | "region" | "local";
 export type GameMapPointKind = "region" | "location" | "landmark" | "faction" | "event";
 
@@ -183,6 +183,7 @@ export interface WorldMap {
   id: string;
   parentId: string | null;
   level: GameMapLevel;
+  timeSlice?: string;
   name: string;
   description: string;
   vectorDrawing?: GameVectorDrawing;
@@ -245,6 +246,7 @@ export interface GameContentExportMap {
   id: string;
   parentId: string | null;
   level: GameMapLevel;
+  timeSlice?: string;
   name: string;
   description: string;
   points: GameContentExportMapPoint[];
@@ -307,6 +309,6 @@ export interface WorkspaceDocument {
   revision: number;
   activeProjectId: string | null;
   projects: Project[];
-  activeGameProjectId?: string | null;
-  gameProjects?: GameProject[];
+  activeGameProjectId: string | null;
+  gameProjects: GameProject[];
 }

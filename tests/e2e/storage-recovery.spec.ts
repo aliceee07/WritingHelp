@@ -330,6 +330,7 @@ test("keeps reused blocks off-canvas and reconnects a new branch to an existing 
   page
 }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.locator('[data-nav="blocks"]').click();
   await page.locator("#sectionAddButton").click();
@@ -490,6 +491,7 @@ test("downloads the current story as a readable Markdown manuscript", async ({ p
 
 test("restores a project from the local snapshot created before deletion", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.locator("#workspaceButton").click();
   await page.locator("[data-workspace-action='delete-project']").click();
@@ -500,6 +502,7 @@ test("restores a project from the local snapshot created before deletion", async
   await page.locator("[data-workspace-action='snapshots']").click();
   await expect(page.locator("#snapshotModal")).toBeVisible();
   await expect(page.locator(".snapshot-row").first()).toContainText("删除作品前");
+  await expect(page.locator(".snapshot-row").first()).toContainText("1 个戏剧作品 · 0 个游戏文案");
   await page.locator(".snapshot-row [data-restore-snapshot]").first().click();
 
   await expect(page.locator("#projectNameLabel")).toHaveText("玉佩副本");
@@ -527,6 +530,7 @@ test("keeps the application chrome and detail drawer inside a narrow viewport", 
 
 test("keeps character drafts open when clicking the backdrop or pressing Escape", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
   await page.locator('[data-nav="characters"]').click();
   await page.locator("#sectionAddButton").click();
   await page.locator("#characterNameInput").fill("未保存角色草稿");
@@ -564,6 +568,7 @@ test("keeps story block drafts open during outside clicks and text undo", async 
 
 test("bulk deletes story blocks and characters with one undo per batch", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.locator('[data-nav="blocks"]').click();
   const initialBlockCount = await page.locator(".block-library-card").count();

@@ -1773,6 +1773,7 @@ function createEmptyGameModule() {
           id: worldMapId,
           parentId: null,
           level: "world",
+          timeSlice: "",
           name: "世界地图",
           description: "",
           points: []
@@ -1799,6 +1800,287 @@ function createGameProject(name = "未命名游戏文案", logline = "") {
     updatedAt: now
   };
 }
+
+const WESTERN_HISTORY_REFERENCE = {
+  overview: `【欧美历史参考层】
+本项目当前采用真实欧美历史作为世界观底座，不把任何真实民族、人群或文明预设成物种。后续如果要做人类、兽人、精灵等多物种设定，只从这些历史机制中抽象：迁徙、联盟、城市化、帝国公民权、宗教共同体、海上扩张、殖民制度、疫病生态、强制劳役、边疆混合社会与身份分层。
+
+核心地理轴：欧亚草原 → 地中海 → 北海/波罗的海 → 大西洋 → 北美林地与平原 → 中美洲城邦 → 安第斯高山帝国。核心冲突不是“血统天性”，而是地理条件、技术体系、制度能力、贸易路径和灾难冲击。`,
+  historySummary: `【真实历史时间切片：欧洲与美洲参考】
+1. 公元前4000-前1000：印欧语系扩散与印伊/雅利安分化。这里“雅利安”仅按历史学和语言学语境使用，主要指古代印度-伊朗人群自称 arya / airya，不采用近现代种族主义含义。可参考草原迁徙、马匹、战车、祭司诗歌、父系战士集团与语言扩散。
+2. 公元前1000-前338：拉丁人、希腊人、伊特鲁里亚人、凯尔特人与早期意大利诸城邦。拉丁人最初是拉提乌姆地区的意大利族群，罗马只是拉丁城市之一；罗马扩张后，“拉丁”逐渐从民族/语言身份转向法律与文化身份。
+3. 公元前338-公元476：罗马共和国与罗马帝国。罗马人不等于单一血缘民族：早期有拉丁罗马人、意大利同盟者；帝国时期有行省罗马公民、被拉丁化的高卢/伊比利亚/北非城市精英、希腊化东方臣民、军队中的日耳曼或其他边疆人群。
+4. 公元300-900：晚期罗马崩解与欧洲民族大迁徙。日耳曼诸部、哥特、法兰克、汪达尔、伦巴第、盎格鲁-撒克逊、早期斯拉夫、匈人与阿瓦尔等进入旧罗马边疆，形成后罗马王国、封建前身与混合身份。
+5. 公元793-1100：诺斯/维京海路时代。斯堪的纳维亚人沿北海、波罗的海、河流与北大西洋进行掠夺、贸易、定居和雇佣兵活动，形成诺曼、罗斯、都柏林、冰岛、格陵兰和北美短期据点等网络。
+6. 公元1000-1450：中世纪欧洲的封建、教会、城市与边疆。拉丁基督教世界、拜占庭/希腊东方、伊斯兰地中海、汉萨与意大利城邦贸易共同塑造欧洲，不是单线“民族国家”历史。
+7. 公元前2000-1492：前哥伦布美洲。北美有林地、平原、密西西比文化和易洛魁等联盟传统；中美洲有奥尔梅克、玛雅、特奥蒂瓦坎、阿兹特克/墨西加等城市与神权体系；安第斯有奇穆、印加等高山行政和道路网络。
+8. 1492-1700：大航海、征服与哥伦布大交换。西班牙、葡萄牙、法国、英国、荷兰等跨大西洋扩张；天花、麻疹、流感等旧大陆疾病对美洲人口造成毁灭性冲击；马、牛、猪、甘蔗、小麦与美洲玉米、马铃薯、番茄、烟草等重组生态与经济。
+9. 1500-1900：殖民地、奴隶贸易、混血社会与边疆国家。美洲形成半岛人、克里奥尔人、梅斯蒂索、原住民、非洲被奴役者及其后裔等复杂等级；北美定居殖民扩张持续挤压原住民土地，后期出现强制迁移、保留地和民族国家边疆治理。`,
+  eras: [
+    {
+      id: "hist-ref-indo-european",
+      title: "印欧语系扩散与印伊/雅利安分化",
+      period: "约公元前4000-前1000",
+      summary: "草原迁徙、马匹、战车、祭司诗歌与语言扩散，为后续欧洲、伊朗和南亚诸语言文化提供远源参考。",
+      events: [
+        {
+          id: "hist-ref-indo-european-1",
+          title: "草原迁徙网络",
+          time: "约公元前4000-前2000",
+          description: "以欧亚草原为轴的迁徙和语言扩散，适合作为古老游牧联盟与马车贵族的历史底稿。"
+        },
+        {
+          id: "hist-ref-indo-european-2",
+          title: "印伊/雅利安分化",
+          time: "约公元前2000以后",
+          description: "“雅利安”在此指古代印度-伊朗人群自称与语言文化传统，不使用近现代种族主义含义。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-latin-rome",
+      title: "拉丁人与罗马身份扩张",
+      period: "公元前1000-公元476",
+      summary: "从拉提乌姆的拉丁城市，到共和国、帝国、公民权和罗马化；罗马人是政治身份、法律身份与文化身份的长期扩张。",
+      events: [
+        {
+          id: "hist-ref-latin-rome-1",
+          title: "拉丁同盟与罗马扩张",
+          time: "公元前1千纪-前338",
+          description: "罗马最初是拉丁城市之一，击败并吸纳拉丁同盟后，拉丁身份逐步法律化。"
+        },
+        {
+          id: "hist-ref-latin-rome-2",
+          title: "帝国公民权与行省罗马人",
+          time: "公元前27-公元476",
+          description: "罗马人包括意大利人、行省精英、退伍军人、自由民、希腊化东方臣民与边疆军人，不是单一血缘群体。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-migration-period",
+      title: "民族大迁徙与后罗马王国",
+      period: "公元300-900",
+      summary: "罗马边疆压力、日耳曼诸部迁徙、斯拉夫扩张、匈人/阿瓦尔等草原力量，共同重组欧洲政治地图。",
+      events: [
+        {
+          id: "hist-ref-migration-period-1",
+          title: "哥特、法兰克、汪达尔等进入帝国世界",
+          time: "公元4-6世纪",
+          description: "许多群体以同盟军、移民、征服者或定居者身份进入旧罗马边疆，形成混合王国。"
+        },
+        {
+          id: "hist-ref-migration-period-2",
+          title: "斯拉夫扩张与东欧重组",
+          time: "公元6-9世纪",
+          description: "斯拉夫语群扩展到中东欧与巴尔干，为后续东欧文化区提供基础。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-viking",
+      title: "诺斯/维京海路时代",
+      period: "约公元793-1100",
+      summary: "斯堪的纳维亚海路把北海、波罗的海、英伦、法兰西、罗斯、冰岛、格陵兰和北美短期据点连成网络。",
+      events: [
+        {
+          id: "hist-ref-viking-1",
+          title: "长船与浅水河道",
+          time: "公元8-11世纪",
+          description: "船只技术让掠夺、贸易、雇佣兵和定居能沿海岸与河流迅速发生。"
+        },
+        {
+          id: "hist-ref-viking-2",
+          title: "从海盗到定居者",
+          time: "公元9-11世纪",
+          description: "诺曼底、都柏林、基辅罗斯等体现了掠夺者转为统治者和贸易中介的过程。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-pre-columbian",
+      title: "前哥伦布美洲多中心文明",
+      period: "公元前2000-1492",
+      summary: "北美林地/平原联盟、中美洲城市神权、安第斯高山行政与道路网络并存，不是单一“落后土著”叙事。",
+      events: [
+        {
+          id: "hist-ref-pre-columbian-1",
+          title: "中美洲城市与祭祀政治",
+          time: "约公元前2000-1500s",
+          description: "奥尔梅克、玛雅、特奥蒂瓦坎、阿兹特克/墨西加等形成城市、历法、贸易、战争和宗教权力。"
+        },
+        {
+          id: "hist-ref-pre-columbian-2",
+          title: "安第斯道路与高山行政",
+          time: "约公元1200-1530s",
+          description: "印加帝国依靠道路、驿站、仓储和高山生态带统合广阔区域。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-columbian-exchange",
+      title: "大航海、殖民与哥伦布大交换",
+      period: "1492-1700",
+      summary: "跨大西洋接触带来征服、传教、疾病、作物、牲畜、矿山和强制劳动制度，重组欧洲、美洲和非洲。",
+      events: [
+        {
+          id: "hist-ref-columbian-exchange-1",
+          title: "旧大陆疾病冲击美洲",
+          time: "1492以后",
+          description: "天花、麻疹、流感等疾病与战争、劳役叠加，导致许多美洲社群人口剧烈下降。"
+        },
+        {
+          id: "hist-ref-columbian-exchange-2",
+          title: "作物、牲畜与生态重组",
+          time: "16-18世纪",
+          description: "马、牛、猪、小麦、甘蔗进入美洲；玉米、马铃薯、番茄、烟草等进入旧大陆。"
+        }
+      ]
+    },
+    {
+      id: "hist-ref-colonial-frontier",
+      title: "殖民等级、奴隶贸易与边疆国家",
+      period: "1500-1900",
+      summary: "殖民地社会形成法律身份、肤色/出身等级、被迫迁徙、边疆战争和新民族国家。",
+      events: [
+        {
+          id: "hist-ref-colonial-frontier-1",
+          title: "卡斯塔与殖民等级",
+          time: "16-18世纪",
+          description: "西属美洲等地形成半岛人、克里奥尔人、梅斯蒂索、原住民、非洲被奴役者等复杂身份层级。"
+        },
+        {
+          id: "hist-ref-colonial-frontier-2",
+          title: "北美扩张与原住民迁移",
+          time: "18-19世纪",
+          description: "定居殖民和民族国家扩张持续压缩原住民土地，保留地、条约和强制迁移成为重要历史机制。"
+        }
+      ]
+    }
+  ],
+  mapDescription: `【历史参考图说明】
+这张图不是精确地理地图，而是世界观设计用的“时空机制图”：左侧为美洲，右侧为欧洲/旧大陆，中间为大西洋接触带。地图点标记真实历史参考区：印欧草原、拉丁-罗马核心、凯尔特西缘、日耳曼/斯拉夫/诺斯欧洲、北美林地与平原、中美洲、安第斯、大西洋交换和被迫迁徙。`,
+  points: [
+    { id: "hist-ref-point-steppe", name: "欧亚草原：印欧/印伊-雅利安远源", x: 0.64, y: 0.26, kind: "region", description: "参考印欧语系扩散、草原迁徙、马匹与战车文化。“雅利安”在此仅指古代印度-伊朗自称和语言文化语境。" },
+    { id: "hist-ref-point-rome", name: "拉提乌姆-罗马：拉丁人与帝国公民权", x: 0.56, y: 0.48, kind: "faction", description: "拉丁人最初是意大利拉提乌姆地区族群；罗马从拉丁城市扩张为共和国和帝国，罗马人身份逐渐政治化、法律化、行省化。" },
+    { id: "hist-ref-point-celts", name: "凯尔特西缘：高地、岛屿与边缘化", x: 0.46, y: 0.38, kind: "region", description: "参考高卢、不列颠、爱尔兰及欧洲西缘的凯尔特语文化与罗马/日耳曼扩张下的退守、混合和地方化。" },
+    { id: "hist-ref-point-germanic", name: "日耳曼森林与北海边疆", x: 0.53, y: 0.32, kind: "region", description: "参考法兰克、哥特、撒克逊、汪达尔等日耳曼群体进入罗马边疆并建立后罗马王国。" },
+    { id: "hist-ref-point-slavic", name: "东欧平原：斯拉夫扩张", x: 0.68, y: 0.36, kind: "region", description: "参考早期斯拉夫语群在中东欧、东欧和巴尔干的扩展，以及与拜占庭、草原力量和后续国家形成的关系。" },
+    { id: "hist-ref-point-norse", name: "斯堪的纳维亚：诺斯/维京海路", x: 0.5, y: 0.18, kind: "event", description: "参考维京时代的长船、掠夺、贸易、定居、雇佣兵和北大西洋探索。" },
+    { id: "hist-ref-point-north-america", name: "北美林地与平原联盟", x: 0.18, y: 0.38, kind: "region", description: "参考北美林地、平原、密西西比文化和易洛魁等联盟传统：地形知识、议会、贸易、战争和后期马匹改变。" },
+    { id: "hist-ref-point-mesoamerica", name: "中美洲：玛雅、阿兹特克/墨西加等城市文明", x: 0.19, y: 0.6, kind: "faction", description: "参考中美洲城市、历法、玉米农业、神权政治、战争俘虏、黑曜石武器和西班牙征服前后的联盟博弈。" },
+    { id: "hist-ref-point-andes", name: "安第斯：印加与高山行政", x: 0.23, y: 0.78, kind: "faction", description: "参考安第斯高山生态、梯田、道路、仓储、驿站和印加帝国的集中行政。" },
+    { id: "hist-ref-point-atlantic", name: "大西洋接触带：殖民、疾病与作物交换", x: 0.36, y: 0.54, kind: "event", description: "1492年后欧洲、美洲、非洲被海路连接；疾病、作物、牲畜、贵金属、强制劳动与殖民制度共同重组世界。" },
+    { id: "hist-ref-point-forced-migration", name: "大西洋被迫迁徙与奴隶贸易", x: 0.41, y: 0.7, kind: "event", description: "殖民经济与种植园体系推动大规模非洲人口被迫迁徙到美洲，形成殖民等级、混合社会与长期创伤。" }
+  ],
+  vectorDrawing: {
+    width: 100,
+    height: 100,
+    shapes: [
+      { id: "hist-ref-shape-americas", kind: "polygon", color: "#4f8f78", fill: "#9dbb88", points: [{ x: 10, y: 24 }, { x: 24, y: 30 }, { x: 27, y: 52 }, { x: 20, y: 86 }, { x: 12, y: 75 }, { x: 8, y: 48 }] },
+      { id: "hist-ref-shape-europe", kind: "polygon", color: "#4e83c7", fill: "#c9b48d", points: [{ x: 44, y: 16 }, { x: 72, y: 20 }, { x: 78, y: 48 }, { x: 62, y: 66 }, { x: 42, y: 54 }] },
+      { id: "hist-ref-shape-steppe", kind: "polygon", color: "#c39a38", fill: "#d8ca83", points: [{ x: 62, y: 18 }, { x: 90, y: 20 }, { x: 86, y: 36 }, { x: 64, y: 34 }] },
+      { id: "hist-ref-route-atlantic", kind: "path", color: "#a45045", points: [{ x: 55, y: 50 }, { x: 45, y: 50 }, { x: 35, y: 53 }, { x: 22, y: 57 }] },
+      { id: "hist-ref-route-viking", kind: "path", color: "#7458d8", points: [{ x: 50, y: 18 }, { x: 40, y: 15 }, { x: 30, y: 20 }, { x: 20, y: 26 }] },
+      { id: "hist-ref-label-old", kind: "label", color: "#2d4d6e", x: 60, y: 13, text: "EUROPE" },
+      { id: "hist-ref-label-new", kind: "label", color: "#2f654f", x: 18, y: 42, text: "AMERICAS" },
+      { id: "hist-ref-label-atlantic", kind: "label", color: "#8b5e22", x: 37, y: 47, text: "ATLANTIC" },
+      { id: "hist-ref-marker-rome", kind: "marker", color: "#a45045", x: 56, y: 48 },
+      { id: "hist-ref-marker-meso", kind: "marker", color: "#7458d8", x: 19, y: 60 },
+      { id: "hist-ref-marker-andes", kind: "marker", color: "#769616", x: 23, y: 78 }
+    ]
+  }
+};
+
+const WESTERN_HISTORY_TIME_MAPS = [
+  {
+    id: "hist-ref-map-indo-european",
+    timeSlice: "约公元前4000-前1000",
+    name: "印欧扩散与雅利安语境",
+    description:
+      "草原迁徙、马匹、战车、祭司诗歌与印伊/雅利安自称语境。这里的“雅利安”只作为古代印度-伊朗语言文化概念使用。",
+    pointIds: ["hist-ref-point-steppe"],
+    vectorShapeIds: ["hist-ref-shape-europe", "hist-ref-shape-steppe", "hist-ref-label-old"]
+  },
+  {
+    id: "hist-ref-map-latin-rome",
+    timeSlice: "公元前1000-公元476",
+    name: "拉丁人、地中海与罗马世界",
+    description:
+      "从拉提乌姆的拉丁城市，到共和国、帝国、公民权和行省罗马人。罗马人是长期扩张出的法律、政治和文化身份。",
+    pointIds: ["hist-ref-point-rome", "hist-ref-point-celts", "hist-ref-point-steppe"],
+    vectorShapeIds: ["hist-ref-shape-europe", "hist-ref-shape-steppe", "hist-ref-label-old", "hist-ref-marker-rome"]
+  },
+  {
+    id: "hist-ref-map-migration-viking",
+    timeSlice: "公元300-1100",
+    name: "民族大迁徙与诺斯海路",
+    description:
+      "日耳曼诸部、斯拉夫扩张、草原压力与诺斯/维京海路共同重组后罗马欧洲。关注迁徙、同盟军、定居、掠夺和贸易网络。",
+    pointIds: [
+      "hist-ref-point-germanic",
+      "hist-ref-point-slavic",
+      "hist-ref-point-norse",
+      "hist-ref-point-celts"
+    ],
+    vectorShapeIds: ["hist-ref-shape-europe", "hist-ref-route-viking", "hist-ref-label-old"]
+  },
+  {
+    id: "hist-ref-map-pre-columbian",
+    timeSlice: "公元前2000-1492",
+    name: "前哥伦布美洲多中心文明",
+    description:
+      "北美林地/平原联盟、中美洲城市神权、安第斯高山行政并存。不要写成单一落后叙事，要保留多中心、地理差异和制度复杂性。",
+    pointIds: ["hist-ref-point-north-america", "hist-ref-point-mesoamerica", "hist-ref-point-andes"],
+    vectorShapeIds: [
+      "hist-ref-shape-americas",
+      "hist-ref-label-new",
+      "hist-ref-marker-meso",
+      "hist-ref-marker-andes"
+    ]
+  },
+  {
+    id: "hist-ref-map-atlantic-contact",
+    timeSlice: "1492-1700",
+    name: "大航海、征服与哥伦布大交换",
+    description:
+      "欧洲、美洲、非洲被大西洋航线连接。疾病、作物、牲畜、金银、强制劳动与殖民制度共同重组世界。",
+    pointIds: [
+      "hist-ref-point-atlantic",
+      "hist-ref-point-rome",
+      "hist-ref-point-mesoamerica",
+      "hist-ref-point-andes",
+      "hist-ref-point-forced-migration"
+    ],
+    vectorShapeIds: [
+      "hist-ref-shape-americas",
+      "hist-ref-shape-europe",
+      "hist-ref-route-atlantic",
+      "hist-ref-label-old",
+      "hist-ref-label-new",
+      "hist-ref-label-atlantic"
+    ]
+  },
+  {
+    id: "hist-ref-map-colonial-frontier",
+    timeSlice: "1700-1900",
+    name: "殖民边疆、奴隶贸易与新国家",
+    description:
+      "殖民地等级、克里奥尔人/梅斯蒂索身份、非洲被迫迁徙、北美定居扩张、原住民土地压缩与民族国家边疆治理。",
+    pointIds: [
+      "hist-ref-point-forced-migration",
+      "hist-ref-point-north-america",
+      "hist-ref-point-atlantic",
+      "hist-ref-point-mesoamerica"
+    ],
+    vectorShapeIds: [
+      "hist-ref-shape-americas",
+      "hist-ref-route-atlantic",
+      "hist-ref-label-new",
+      "hist-ref-label-atlantic"
+    ]
+  }
+];
 
 function deriveBranchActBreaks(nodes, actCount) {
   if (actCount <= 1) return [];
@@ -2104,6 +2386,7 @@ const state = {
   characters: [],
   notes: [],
   section: "canvas",
+  gameSection: "base",
   view: "mid",
   focusedAct: 0,
   zoom: 1,
@@ -2115,12 +2398,14 @@ const state = {
   editingCharacterId: null,
   editingNoteId: null,
   deletingProjectId: null,
+  deletingProjectKind: "story",
   deletingCanvasId: null,
   deletingBlockId: null,
   bulkSelectionSection: null,
   selectedBlockIds: [],
   selectedCharacterIds: [],
   selectedBranchNodeId: null,
+  activeGameMapPointId: null,
   branchNodeSource: "new",
   choiceSourceNodeId: null,
   canvasDraftType: "linear",
@@ -2142,6 +2427,23 @@ const state = {
   redoHistory: [],
   recoveryRequired: Boolean(workspaceLoadIssue)
 };
+
+const gameSectionLabels = {
+  base: "项目基底",
+  world: "世界观",
+  map: "地图",
+  characters: "人物",
+  story: "剧情"
+};
+
+function isGameWorkspaceActive() {
+  return state.section === "game";
+}
+
+function normalizeGameSection() {
+  if (!gameSectionLabels[state.gameSection]) state.gameSection = "base";
+  return state.gameSection;
+}
 
 function currentProject() {
   return state.projects.find((project) => project.id === state.activeProjectId) || state.projects[0] || null;
@@ -2374,12 +2676,16 @@ const els = {
   canvasMenuProjectName: document.querySelector("#canvasMenuProjectName"),
   canvasCountLabel: document.querySelector("#canvasCountLabel"),
   canvasList: document.querySelector("#canvasList"),
+  projectSwitcher: document.querySelector("#projectSwitcher"),
+  projectScopeLabel: document.querySelector("#projectScopeLabel"),
   projectNameLabel: document.querySelector("#projectNameLabel"),
   projectAvatarLabel: document.querySelector("#projectAvatarLabel"),
   projectInfoButton: document.querySelector("#projectInfoButton"),
   projectMenu: document.querySelector("#projectMenu"),
   projectList: document.querySelector("#projectList"),
   projectCountLabel: document.querySelector("#projectCountLabel"),
+  newProjectButton: document.querySelector("#newProjectButton"),
+  newProjectButtonLabel: document.querySelector("#newProjectButtonLabel"),
   workspaceMenu: document.querySelector("#workspaceMenu"),
   sectionToolbar: document.querySelector("#sectionToolbar"),
   sectionToolbarTitle: document.querySelector("#sectionToolbarTitle"),
@@ -2582,16 +2888,26 @@ function closeSnapshotModal() {
 function snapshotReasonLabel(reason) {
   const labels = {
     "delete-project": "删除作品前",
+    "delete-game-project": "删除游戏文案前",
+    "game-history-reference": "填入历史参考前",
     "delete-canvas": "删除画布前",
     "delete-story-block": "删除剧情块前",
     "import-workspace": "导入备份前",
     "before-delete-project": "删除作品前",
+    "before-delete-game-project": "删除游戏文案前",
+    "before-game-history-reference": "填入历史参考前",
     "before-delete-canvas": "删除画布前",
     "before-delete-story-block": "删除剧情块前",
     "before-import": "导入备份前",
     "before-restore": "恢复快照前"
   };
   return labels[reason] || reason || "自动快照";
+}
+
+function snapshotWorkspaceSummary(document) {
+  const storyProjectCount = Array.isArray(document?.projects) ? document.projects.length : 0;
+  const gameProjectCount = Array.isArray(document?.gameProjects) ? document.gameProjects.length : 0;
+  return `${storyProjectCount} 个戏剧作品 · ${gameProjectCount} 个游戏文案 · 修订 ${Number(document?.revision || 0)}`;
 }
 
 async function openSnapshotModal() {
@@ -2607,7 +2923,7 @@ async function openSnapshotModal() {
               <div>
                 <strong>${escapeHtml(snapshotReasonLabel(snapshot.reason))}</strong>
                 <span>${escapeHtml(new Date(snapshot.createdAt).toLocaleString("zh-CN"))}</span>
-                <small>${snapshot.document.projects.length} 个作品 · 修订 ${snapshot.document.revision}</small>
+                <small>${escapeHtml(snapshotWorkspaceSummary(snapshot.document))}</small>
               </div>
               <button class="secondary-button" data-restore-snapshot="${escapeHtml(snapshot.id)}">恢复</button>
             </article>
@@ -2693,6 +3009,23 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function safeSvgColor(value, fallback = "#4e83c7") {
+  const color = String(value || "").trim();
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color) ? color : fallback;
+}
+
+function safeCharacterShort(character) {
+  return escapeHtml(String(character?.short || character?.name?.charAt(0) || "?").slice(0, 4));
+}
+
+function renderGameVectorPoint(point) {
+  if (!point || !Number.isFinite(Number(point.x)) || !Number.isFinite(Number(point.y))) return null;
+  return {
+    x: Number(point.x),
+    y: Number(point.y)
+  };
+}
+
 function emotionText(block) {
   if (block?.emotionLabel) return block.emotionLabel;
   return `${block?.emotion > 0 ? "+" : ""}${Number(block?.emotion || 0)}`;
@@ -2741,6 +3074,7 @@ function restoreHistorySnapshot(snapshot) {
   state.activeLayer = null;
   state.characterFilter = null;
   state.selectedBranchNodeId = null;
+  state.activeGameMapPointId = null;
   loadActiveProject();
 }
 
@@ -2752,26 +3086,63 @@ function showToast(message) {
 }
 
 function syncProjectChrome() {
-  const project = currentProject();
+  const gameSpace = isGameWorkspaceActive();
+  const templateSpace = state.section === "templates";
+  const menuTitle = els.projectMenu.querySelector("header span");
+  if (templateSpace) {
+    els.projectScopeLabel.textContent = "当前区域";
+    els.projectNameLabel.textContent = "模板库";
+    els.projectAvatarLabel.textContent = "模";
+    els.breadcrumbProjectName.textContent = "模板库";
+    els.projectCountLabel.textContent = "资料模板";
+    if (menuTitle) menuTitle.textContent = "模板库";
+    els.projectInfoButton.disabled = true;
+    els.projectInfoButton.querySelector("span").textContent = "模板说明";
+    els.newProjectButton.disabled = true;
+    els.newProjectButtonLabel.textContent = "模板库中不可新建作品";
+    els.projectSwitcher.disabled = true;
+    els.projectList.innerHTML = `
+      <div class="project-list-empty">
+        <span>模</span>
+        <strong>模板库</strong>
+        <small>从右侧模板卡片导入到游戏文案。</small>
+      </div>
+    `;
+    return;
+  }
+  els.projectSwitcher.disabled = false;
+  els.newProjectButton.disabled = false;
+  const project = gameSpace ? currentGameProject() : currentProject();
+  const projectList = gameSpace ? state.gameProjects : state.projects;
+  const activeId = gameSpace ? state.activeGameProjectId : state.activeProjectId;
   const initial = project?.name.trim().charAt(0) || "+";
-  els.projectNameLabel.textContent = project?.name || "尚无画布";
+  if (menuTitle) menuTitle.textContent = gameSpace ? "游戏文案项目" : "戏剧作品";
+  els.projectScopeLabel.textContent = gameSpace
+    ? `游戏文案项目 · 共 ${projectList.length} 个`
+    : `戏剧作品 · 共 ${projectList.length} 个`;
+  els.projectNameLabel.textContent = project?.name || (gameSpace ? "尚无游戏文案" : "尚无画布");
   els.projectAvatarLabel.textContent = initial;
-  els.breadcrumbProjectName.textContent = project?.name || "空工作区";
-  els.projectCountLabel.textContent = String(state.projects.length);
+  els.breadcrumbProjectName.textContent = project?.name || (gameSpace ? "游戏文案画布" : "空工作区");
+  els.projectCountLabel.textContent = `共 ${projectList.length} 个`;
   els.projectInfoButton.disabled = !project;
-  els.projectList.innerHTML = state.projects.length
-    ? state.projects
+  els.projectInfoButton.querySelector("span").textContent = gameSpace ? "编辑项目基底" : "编辑作品信息";
+  els.newProjectButtonLabel.textContent = gameSpace ? "新建游戏文案" : "新建戏剧作品";
+  els.projectList.innerHTML = projectList.length
+    ? projectList
         .map((item) => {
+          const itemId = escapeHtml(item.id);
+          const itemName = escapeHtml(item.name);
           const blockCount = item.storyBlocks?.length || 0;
           const canvasCount = item.canvases?.length || 0;
+          const itemActive = item.id === activeId;
           return `
-            <div class="project-menu-row ${item.id === state.activeProjectId ? "active" : ""}">
-              <button class="project-menu-item" data-project-id="${item.id}">
-                <span class="project-mini-avatar">${escapeHtml(item.name.trim().charAt(0) || "作")}</span>
-                <span><strong>${escapeHtml(item.name)}</strong><small>${canvasCount} 张画布 · ${blockCount} 个剧情块</small></span>
-                ${item.id === state.activeProjectId ? '<i>当前</i>' : ""}
+            <div class="project-menu-row ${itemActive ? "active" : ""}">
+              <button class="project-menu-item" ${gameSpace ? `data-game-project-id="${itemId}"` : `data-project-id="${itemId}"`}>
+                <span class="project-mini-avatar">${escapeHtml(item.name.trim().charAt(0) || (gameSpace ? "游" : "作"))}</span>
+                <span><strong>${itemName}</strong><small>${canvasCount} ${gameSpace ? "个剧情画板" : "张画布"} · ${blockCount} ${gameSpace ? "条剧情" : "个剧情块"}</small></span>
+                ${itemActive ? '<i>当前</i>' : ""}
               </button>
-              <button class="project-delete-icon" data-delete-project="${item.id}" aria-label="删除作品 ${escapeHtml(item.name)}">
+              <button class="project-delete-icon" ${gameSpace ? `data-delete-game-project="${itemId}" aria-label="删除游戏文案 ${itemName}"` : `data-delete-project="${itemId}" aria-label="删除作品 ${itemName}"`}>
                 <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M8 7l1 13h6l1-13"/></svg>
               </button>
             </div>
@@ -2781,17 +3152,26 @@ function syncProjectChrome() {
     : `
       <div class="project-list-empty">
         <span>0</span>
-        <strong>还没有画布</strong>
-        <small>从一个新故事开始。</small>
+        <strong>${gameSpace ? "还没有游戏文案" : "还没有画布"}</strong>
+        <small>${gameSpace ? "先创建一个游戏文案项目。" : "从一个新故事开始。"}</small>
       </div>
     `;
   els.projectList.querySelectorAll("[data-project-id]").forEach((button) => {
     button.addEventListener("click", () => switchProject(button.dataset.projectId));
   });
+  els.projectList.querySelectorAll("[data-game-project-id]").forEach((button) => {
+    button.addEventListener("click", () => switchGameProject(button.dataset.gameProjectId));
+  });
   els.projectList.querySelectorAll("[data-delete-project]").forEach((button) => {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       openDeleteProjectModal(button.dataset.deleteProject);
+    });
+  });
+  els.projectList.querySelectorAll("[data-delete-game-project]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openDeleteProjectModal(button.dataset.deleteGameProject, "game");
     });
   });
 }
@@ -2850,17 +3230,36 @@ function syncCanvasChrome() {
 }
 
 function syncSectionChrome() {
+  const gameSpace = isGameWorkspaceActive();
+  const templateSpace = state.section === "templates";
   const hasProject = Boolean(currentProject());
   const hasGameProject = Boolean(currentGameProject());
   const hasCanvas = Boolean(currentCanvas());
   const canvas = currentCanvas();
   document.body.dataset.section = state.section;
-  document.body.dataset.emptyWorkspace = hasProject || (state.section === "game" && hasGameProject) ? "false" : "true";
+  document.body.dataset.workspaceKind = templateSpace ? "templates" : gameSpace ? "game" : "story";
+  document.body.dataset.emptyWorkspace = templateSpace
+    ? "false"
+    : gameSpace
+      ? hasGameProject ? "false" : "true"
+      : hasProject ? "false" : "true";
   document.body.dataset.emptyCanvas = hasProject && !hasCanvas ? "true" : "false";
   document.body.dataset.canvasType = canvas?.type || "none";
   document.querySelectorAll("[data-nav]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.nav === state.section);
-    button.disabled = button.dataset.nav === "game" ? false : !hasProject;
+    const isGameButton = button.dataset.nav === "game";
+    const isTemplateButton = button.dataset.nav === "templates";
+    button.classList.toggle("active", isGameButton ? gameSpace : button.dataset.nav === state.section);
+    button.disabled = isGameButton || isTemplateButton ? false : !hasProject;
+  });
+  document.querySelectorAll("[data-space-nav]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      !templateSpace && button.dataset.spaceNav === (gameSpace ? "game" : "story")
+    );
+  });
+  document.querySelectorAll("[data-game-section]").forEach((button) => {
+    button.classList.toggle("active", gameSpace && button.dataset.gameSection === normalizeGameSection());
+    button.disabled = false;
   });
   document.querySelectorAll(".canvas-only:not(#activeFilter)").forEach((element) => {
     element.hidden = !hasCanvas || state.section !== "canvas";
@@ -2873,7 +3272,7 @@ function syncSectionChrome() {
   });
   els.activeFilter.hidden = !hasCanvas || canvas.type !== "linear" || state.section !== "canvas" || !state.characterFilter;
   els.sectionToolbar.hidden =
-    !hasProject || state.section === "canvas" || state.section === "ai" || state.section === "game";
+    !hasProject || state.section === "canvas" || state.section === "ai" || gameSpace || templateSpace;
   const supportsBulkSelection = state.section === "blocks" || state.section === "characters";
   const sectionItemCount =
     state.section === "blocks"
@@ -2890,15 +3289,17 @@ function syncSectionChrome() {
     state.bulkSelectionSection === state.section ? "退出批量" : "批量删除";
   document.querySelector(".sidebar-section").hidden =
     !hasCanvas || canvas.type !== "linear" || state.section !== "canvas";
-  document.querySelectorAll("[data-workspace-action='project-settings'], [data-workspace-action='delete-project']").forEach(
-    (button) => {
-      button.disabled = !hasProject;
-    }
-  );
+  document.querySelector("[data-workspace-action='project-settings']").disabled = gameSpace
+    ? !hasGameProject
+    : templateSpace || !hasProject;
+  document.querySelector("[data-workspace-action='delete-project']").disabled = gameSpace
+    ? !hasGameProject
+    : templateSpace || !hasProject;
+  document.querySelector("[data-workspace-action='export-manuscript']").disabled = gameSpace || templateSpace || !hasProject;
   document
     .querySelectorAll("[data-workspace-action='export-game-json'], [data-workspace-action='export-game-markdown']")
     .forEach((button) => {
-      button.disabled = !hasGameProject;
+      button.disabled = templateSpace || !hasGameProject;
     });
   if (state.section === "characters") {
     els.sectionToolbarTitle.textContent = "角色档案";
@@ -2923,9 +3324,19 @@ function render() {
   syncCanvasChrome();
   syncSectionChrome();
   if (state.section === "game") {
-    els.viewTitle.textContent = "游戏文案";
+    els.viewTitle.textContent = gameSectionLabels[normalizeGameSection()];
     els.stage.style.transform = "none";
     renderGamePage();
+    renderMinimap();
+    renderCompletion();
+    syncLayerUI();
+    els.analysisPanel.hidden = true;
+    return;
+  }
+  if (state.section === "templates") {
+    els.viewTitle.textContent = "模板库";
+    els.stage.style.transform = "none";
+    renderTemplateLibraryPage();
     renderMinimap();
     renderCompletion();
     syncLayerUI();
@@ -3122,6 +3533,11 @@ function currentGameMap(project = currentGameProject()) {
   );
 }
 
+function activeGameMapPoint(map = currentGameMap()) {
+  if (!map?.points?.length) return null;
+  return map.points.find((point) => point.id === state.activeGameMapPointId) || map.points[0];
+}
+
 function gameMapLevelLabel(level) {
   return { world: "世界", region: "大区域", local: "小区域" }[level] || level;
 }
@@ -3156,12 +3572,124 @@ function touchGameProject(project) {
   if (project) project.updatedAt = new Date().toISOString();
 }
 
+function upsertReferenceSection(current, marker, body) {
+  const text = String(current || "").trim();
+  const start = text.indexOf(marker);
+  if (start >= 0) {
+    const nextMarker = text.indexOf("\n\n【", start + marker.length);
+    const before = text.slice(0, start).trim();
+    const after = nextMarker >= 0 ? text.slice(nextMarker).trim() : "";
+    return [before, body.trim(), after].filter(Boolean).join("\n\n");
+  }
+  return text ? `${text}\n\n${body.trim()}` : body.trim();
+}
+
+function westernHistoryTemplatePoint(pointId) {
+  return WESTERN_HISTORY_REFERENCE.points.find((point) => point.id === pointId) || null;
+}
+
+function westernHistoryTemplateShape(shapeId) {
+  return WESTERN_HISTORY_REFERENCE.vectorDrawing.shapes.find((shape) => shape.id === shapeId) || null;
+}
+
+function isWesternHistoryTemplateMap(map) {
+  return (
+    String(map?.id || "").startsWith("hist-ref-map-") ||
+    String(map?.description || "").includes("【历史参考图说明】") ||
+    (Array.isArray(map?.points) && map.points.some((point) => String(point.id || "").startsWith("hist-ref-point-")))
+  );
+}
+
+function isBlankGameScaffoldMap(map) {
+  return (
+    map?.parentId === null &&
+    map?.level === "world" &&
+    (map?.name || "") === "世界地图" &&
+    !(map?.timeSlice || "").trim() &&
+    !(map?.description || "").trim() &&
+    !map?.vectorDrawing &&
+    (!Array.isArray(map?.points) || map.points.length === 0)
+  );
+}
+
+function createWesternHistoryTimeMap(spec) {
+  const points = spec.pointIds
+    .map(westernHistoryTemplatePoint)
+    .filter(Boolean)
+    .map((point) => ({
+      ...clone(point),
+      relatedCharacterIds: [],
+      relatedStoryBlockIds: []
+    }));
+  const shapes = spec.vectorShapeIds.map(westernHistoryTemplateShape).filter(Boolean).map(clone);
+  return {
+    id: spec.id,
+    parentId: null,
+    level: "world",
+    timeSlice: spec.timeSlice,
+    name: spec.name,
+    description: upsertReferenceSection("", "【历史参考图说明】", `${WESTERN_HISTORY_REFERENCE.mapDescription}\n\n【当前切片】\n${spec.description}`),
+    vectorDrawing: {
+      width: WESTERN_HISTORY_REFERENCE.vectorDrawing.width,
+      height: WESTERN_HISTORY_REFERENCE.vectorDrawing.height,
+      shapes
+    },
+    points
+  };
+}
+
+async function applyWesternHistoryReference() {
+  if (blockAiTaskAction()) return;
+  if (!(await createRecoverySnapshot("game-history-reference"))) return;
+  pushHistory();
+  let project = currentGameProject();
+  if (!project) {
+    project = createGameProject("欧美历史参考样稿", "以欧洲与美洲真实历史切片作为世界观参考。");
+    state.gameProjects.push(project);
+    state.activeGameProjectId = project.id;
+  } else {
+    state.activeGameProjectId = project.id;
+  }
+  ensureGameProjectScaffold(project);
+  project.game.world.overview = upsertReferenceSection(
+    project.game.world.overview,
+    "【欧美历史参考层】",
+    WESTERN_HISTORY_REFERENCE.overview
+  );
+  project.game.world.history.summary = upsertReferenceSection(
+    project.game.world.history.summary,
+    "【真实历史时间切片：欧洲与美洲参考】",
+    WESTERN_HISTORY_REFERENCE.historySummary
+  );
+  project.game.world.history.eras = [
+    ...project.game.world.history.eras.filter((era) => !String(era.id || "").startsWith("hist-ref-")),
+    ...clone(WESTERN_HISTORY_REFERENCE.eras)
+  ];
+
+  const userMaps = project.game.world.maps.filter(
+    (map) => !isWesternHistoryTemplateMap(map) && !isBlankGameScaffoldMap(map)
+  );
+  const historyMaps = WESTERN_HISTORY_TIME_MAPS.map(createWesternHistoryTimeMap);
+  project.game.world.maps = [...userMaps, ...historyMaps];
+  project.game.activeMapId = historyMaps[0]?.id || userMaps[0]?.id || null;
+  state.activeGameMapPointId = null;
+
+  touchGameProject(project);
+  state.section = "game";
+  state.gameSection = "map";
+  closeDrawer();
+  render();
+  showToast("已填入欧美历史参考与世界地图草图");
+}
+
 function createGameProjectAndOpen() {
   pushHistory();
   const project = createGameProject();
   state.gameProjects.push(project);
   state.activeGameProjectId = project.id;
+  state.activeGameMapPointId = null;
   state.section = "game";
+  state.gameSection = "base";
   closeDrawer();
   render();
   showToast("已创建游戏文案工作区");
@@ -3190,6 +3718,7 @@ function renderGamePage() {
 
   if (ensureGameProjectScaffold(project)) persistState();
   state.activeGameProjectId = project.id;
+  const sectionKey = normalizeGameSection();
   const activeMap = currentGameMap(project);
   const activeCanvas = activeGameCanvas(project);
   const mapCount = project.game.world.maps.length;
@@ -3197,6 +3726,13 @@ function renderGamePage() {
   const orderedBlocks = gameCanvasBlockIds(activeCanvas)
     .map((blockId) => gameStoryBlockById(project, blockId))
     .filter(Boolean);
+  const sectionMarkup = {
+    base: renderGameProjectBaseSection(project),
+    world: renderGameWorldSection(project),
+    map: renderGameMapSection(project, activeMap),
+    characters: renderGameCharactersSection(project),
+    story: renderGameStorySection(project, activeCanvas, orderedBlocks)
+  }[sectionKey];
 
   els.stage.innerHTML = `
     <div class="section-page game-page">
@@ -3215,17 +3751,6 @@ function renderGamePage() {
       </header>
 
       <div class="game-action-row">
-        <label class="game-field game-project-select">
-          <span>当前游戏文案</span>
-          <select data-game-field="active-project">
-            ${state.gameProjects
-              .map(
-                (item) =>
-                  `<option value="${escapeHtml(item.id)}" ${item.id === project.id ? "selected" : ""}>${escapeHtml(item.name || "未命名游戏文案")}</option>`
-              )
-              .join("")}
-          </select>
-        </label>
         <button class="secondary-button" data-game-action="create-project">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           新建游戏文案
@@ -3240,165 +3765,257 @@ function renderGamePage() {
         </button>
       </div>
 
-      <section class="game-panel">
-        <header>
-          <div>
-            <span class="eyebrow">PROJECT</span>
-            <h2>项目基底</h2>
-          </div>
-        </header>
-        <div class="game-form-grid two">
-          <label class="game-field">
-            <span>名称</span>
-            <input data-game-field="project-name" value="${escapeHtml(project.name || "")}" />
-          </label>
-          <label class="game-field">
-            <span>一句话概念</span>
-            <input data-game-field="project-logline" value="${escapeHtml(project.logline || "")}" />
-          </label>
-        </div>
-      </section>
-
-      <section class="game-panel">
-        <header>
-          <div>
-            <span class="eyebrow">WORLD</span>
-            <h2>世界观与历史</h2>
-          </div>
-        </header>
-        <div class="game-form-grid two">
-          <label class="game-field">
-            <span>世界观概述</span>
-            <textarea data-game-field="world-overview" rows="7">${escapeHtml(project.game.world.overview || "")}</textarea>
-          </label>
-          <label class="game-field">
-            <span>世界历史概述</span>
-            <textarea data-game-field="history-summary" rows="7">${escapeHtml(project.game.world.history.summary || "")}</textarea>
-          </label>
-        </div>
-      </section>
-
-      <section class="game-panel game-map-panel">
-        <header>
-          <div>
-            <span class="eyebrow">MAP</span>
-            <h2>三级世界地图</h2>
-          </div>
-          <button class="secondary-button" data-game-action="add-child-map" ${activeMap?.level === "local" ? "disabled" : ""}>
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            新建下钻地图
-          </button>
-        </header>
-        <div class="game-map-layout">
-          <div class="game-map-editor">
-            <div class="game-form-grid two">
-              <label class="game-field">
-                <span>当前地图</span>
-                <select data-game-field="active-map">
-                  ${project.game.world.maps
-                    .map(
-                      (map) =>
-                        `<option value="${escapeHtml(map.id)}" ${map.id === activeMap?.id ? "selected" : ""}>${gameMapLevelLabel(map.level)} · ${escapeHtml(map.name || "未命名地图")}</option>`
-                    )
-                    .join("")}
-                </select>
-              </label>
-              <label class="game-field">
-                <span>地图名称</span>
-                <input data-game-field="map-name" value="${escapeHtml(activeMap?.name || "")}" />
-              </label>
-            </div>
-            <label class="game-field">
-              <span>地图说明</span>
-              <textarea data-game-field="map-description" rows="4">${escapeHtml(activeMap?.description || "")}</textarea>
-            </label>
-            <div class="game-map-tree">
-              ${project.game.world.maps
-                .map(
-                  (map) => `
-                    <button class="${map.id === activeMap?.id ? "active" : ""}" data-game-map-select="${escapeHtml(map.id)}">
-                      <span>${gameMapLevelLabel(map.level)}</span>
-                      <strong>${escapeHtml(map.name || "未命名地图")}</strong>
-                    </button>
-                  `
-                )
-                .join("")}
-            </div>
-          </div>
-          ${renderGameMapPreview(activeMap)}
-        </div>
-        ${renderGameMapPointForm(project, activeMap)}
-        ${renderGameMapPointList(project, activeMap)}
-      </section>
-
-      <section class="game-panel">
-        <header>
-          <div>
-            <span class="eyebrow">CHARACTERS</span>
-            <h2>人物</h2>
-          </div>
-        </header>
-        ${renderGameCharacterForm()}
-        ${renderGameCharacterList(project)}
-      </section>
-
-      <section class="game-panel">
-        <header>
-          <div>
-            <span class="eyebrow">STORYBOARDS</span>
-            <h2>剧情画板与条目</h2>
-          </div>
-        </header>
-        <div class="game-form-grid two">
-          <label class="game-field">
-            <span>当前剧情画板</span>
-            <select data-game-field="active-storyboard">
-              ${project.canvases
-                .map(
-                  (canvas) =>
-                    `<option value="${escapeHtml(canvas.id)}" ${canvas.id === activeCanvas?.id ? "selected" : ""}>${escapeHtml(canvas.name || "未命名画板")}</option>`
-                )
-                .join("")}
-            </select>
-          </label>
-          <div class="game-inline-create">
-            <input data-game-input="storyboard-name" placeholder="新剧情画板名称" />
-            <button class="secondary-button" data-game-action="add-storyboard">新建画板</button>
-          </div>
-        </div>
-        ${renderGameStoryBlockForm(project, activeCanvas)}
-        <div class="game-list story-list">
-          ${
-            orderedBlocks.length
-              ? orderedBlocks.map((block, index) => renderGameStoryBlock(project, block, index)).join("")
-              : '<div class="game-empty-list">当前剧情画板还没有条目。</div>'
-          }
-        </div>
-      </section>
+      ${sectionMarkup}
     </div>
   `;
   bindGamePageInteractions();
 }
 
-function renderGameMapPreview(map) {
+function renderTemplateLibraryPage() {
+  const targetProject = currentGameProject();
+  els.stage.innerHTML = `
+    <div class="section-page template-library-page">
+      <header class="section-page-header">
+        <div>
+          <span class="eyebrow">TEMPLATE LIBRARY</span>
+          <h1>模板库</h1>
+          <p>把常用资料模板导入到当前游戏文案；没有游戏文案时会自动建立一个样稿。</p>
+        </div>
+        <div class="section-stats">
+          <div><strong>1</strong><span>资料模板</span></div>
+          <div><strong>${escapeHtml(String(currentGameProject()?.game.world.maps.length || 0))}</strong><span>当前地图</span></div>
+        </div>
+      </header>
+      <div class="template-library-grid">
+        <article class="template-library-card">
+          <div class="template-library-card-media" aria-hidden="true">
+            <svg viewBox="0 0 160 96">
+              <path d="M18 52c12-24 33-32 57-25 13 4 24 13 38 10 10-2 19-8 31-5" />
+              <path d="M28 67c18-7 37-8 57-2 23 7 39 1 52-14" />
+              <circle cx="42" cy="44" r="5" />
+              <circle cx="82" cy="30" r="5" />
+              <circle cx="117" cy="58" r="5" />
+            </svg>
+          </div>
+          <div>
+            <span class="eyebrow">WORLD HISTORY</span>
+            <h2>欧美历史参考</h2>
+            <p>导入高层世界史概述、历史时代条目，以及 6 张可切换的欧洲与美洲时间切片地图。</p>
+          </div>
+          <dl>
+            <div><dt>目标</dt><dd>${escapeHtml(targetProject?.name || "自动创建游戏文案样稿")}</dd></div>
+            <div><dt>范围</dt><dd>印欧扩散、罗马、民族迁徙、前哥伦布美洲、大航海与殖民边疆</dd></div>
+          </dl>
+          <button class="primary-button" data-template-action="apply-western-history-reference">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            导入到游戏文案
+          </button>
+        </article>
+      </div>
+    </div>
+  `;
+  bindTemplateLibraryInteractions();
+}
+
+function bindTemplateLibraryInteractions() {
+  els.stage
+    .querySelector("[data-template-action='apply-western-history-reference']")
+    ?.addEventListener("click", applyWesternHistoryReference);
+}
+
+function renderGameProjectBaseSection(project) {
+  return `
+    <section class="game-panel">
+      <header>
+        <div>
+          <span class="eyebrow">PROJECT</span>
+          <h2>项目基底</h2>
+        </div>
+      </header>
+      <div class="game-form-grid two">
+        <label class="game-field">
+          <span>名称</span>
+          <input data-game-field="project-name" value="${escapeHtml(project.name || "")}" />
+        </label>
+        <label class="game-field">
+          <span>一句话概念</span>
+          <input data-game-field="project-logline" value="${escapeHtml(project.logline || "")}" />
+        </label>
+      </div>
+    </section>
+  `;
+}
+
+function renderGameWorldSection(project) {
+  return `
+    <section class="game-panel">
+      <header>
+        <div>
+          <span class="eyebrow">WORLD</span>
+          <h2>世界观</h2>
+        </div>
+      </header>
+      <div class="game-form-grid two">
+        <label class="game-field">
+          <span>世界观概述</span>
+          <textarea data-game-field="world-overview" rows="9">${escapeHtml(project.game.world.overview || "")}</textarea>
+        </label>
+        <label class="game-field">
+          <span>世界历史概述</span>
+          <textarea data-game-field="history-summary" rows="9">${escapeHtml(project.game.world.history.summary || "")}</textarea>
+        </label>
+      </div>
+    </section>
+  `;
+}
+
+function renderGameMapSection(project, activeMap) {
+  const selectedPoint = activeGameMapPoint(activeMap);
+  return `
+    <section class="game-panel game-map-panel">
+      <header>
+        <div>
+          <span class="eyebrow">MAP</span>
+          <h2>地图</h2>
+        </div>
+        <div class="game-panel-actions">
+          <button class="secondary-button" data-game-action="add-time-map">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            新建时间切片
+          </button>
+          <button class="secondary-button" data-game-action="add-child-map" ${activeMap?.level === "local" ? "disabled" : ""}>
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            新建下钻地图
+          </button>
+        </div>
+      </header>
+      <div class="game-map-layout">
+        <div class="game-map-editor">
+          <div class="game-form-grid two">
+            <label class="game-field">
+              <span>当前地图</span>
+              <select data-game-field="active-map">
+                ${project.game.world.maps
+                  .map(
+                    (map) =>
+                      `<option value="${escapeHtml(map.id)}" ${map.id === activeMap?.id ? "selected" : ""}>${escapeHtml(map.timeSlice || gameMapLevelLabel(map.level))} · ${escapeHtml(map.name || "未命名地图")}</option>`
+                  )
+                  .join("")}
+              </select>
+            </label>
+            <label class="game-field">
+              <span>地图名称</span>
+              <input data-game-field="map-name" value="${escapeHtml(activeMap?.name || "")}" />
+            </label>
+            <label class="game-field">
+              <span>时间切片</span>
+              <input data-game-field="map-time-slice" value="${escapeHtml(activeMap?.timeSlice || "")}" placeholder="例如：约公元前4000-前1000" />
+            </label>
+          </div>
+          <label class="game-field">
+            <span>地图说明</span>
+            <textarea data-game-field="map-description" rows="4">${escapeHtml(activeMap?.description || "")}</textarea>
+          </label>
+          <div class="game-map-tree">
+            ${project.game.world.maps
+              .map(
+                (map) => `
+                  <button class="${map.id === activeMap?.id ? "active" : ""}" data-game-map-select="${escapeHtml(map.id)}">
+                    <span>${escapeHtml(map.timeSlice || gameMapLevelLabel(map.level))}</span>
+                    <strong>${escapeHtml(map.name || "未命名地图")}</strong>
+                  </button>
+                `
+              )
+              .join("")}
+          </div>
+        </div>
+        <div class="game-map-preview-column">
+          ${renderGameMapPreview(activeMap, selectedPoint)}
+          ${renderGameSelectedMapPoint(project, activeMap, selectedPoint)}
+        </div>
+      </div>
+      ${renderGameMapPointForm(project, activeMap)}
+      ${renderGameMapPointList(project, activeMap, selectedPoint)}
+    </section>
+  `;
+}
+
+function renderGameCharactersSection(project) {
+  return `
+    <section class="game-panel">
+      <header>
+        <div>
+          <span class="eyebrow">CHARACTERS</span>
+          <h2>人物</h2>
+        </div>
+      </header>
+      ${renderGameCharacterForm()}
+      ${renderGameCharacterList(project)}
+    </section>
+  `;
+}
+
+function renderGameStorySection(project, activeCanvas, orderedBlocks) {
+  return `
+    <section class="game-panel">
+      <header>
+        <div>
+          <span class="eyebrow">STORYBOARDS</span>
+          <h2>剧情</h2>
+        </div>
+      </header>
+      <div class="game-form-grid two">
+        <label class="game-field">
+          <span>当前剧情画板</span>
+          <select data-game-field="active-storyboard">
+            ${project.canvases
+              .map(
+                (canvas) =>
+                  `<option value="${escapeHtml(canvas.id)}" ${canvas.id === activeCanvas?.id ? "selected" : ""}>${escapeHtml(canvas.name || "未命名画板")}</option>`
+              )
+              .join("")}
+          </select>
+        </label>
+        <div class="game-inline-create">
+          <input data-game-input="storyboard-name" placeholder="新剧情画板名称" />
+          <button class="secondary-button" data-game-action="add-storyboard">新建画板</button>
+        </div>
+      </div>
+      ${renderGameStoryBlockForm(project, activeCanvas)}
+      <div class="game-list story-list">
+        ${
+          orderedBlocks.length
+            ? orderedBlocks.map((block, index) => renderGameStoryBlock(project, block, index)).join("")
+            : '<div class="game-empty-list">当前剧情画板还没有条目。</div>'
+        }
+      </div>
+    </section>
+  `;
+}
+
+function renderGameMapPreview(map, selectedPoint = activeGameMapPoint(map)) {
   if (!map) return '<div class="game-map-preview"><span>暂无地图</span></div>';
   return `
     <div class="game-map-preview" aria-label="${escapeHtml(map.name || "地图预览")}">
       <div class="game-map-grid"></div>
+      ${renderGameVectorDrawing(map.vectorDrawing)}
       <div class="game-map-title">
         <strong>${escapeHtml(map.name || "未命名地图")}</strong>
-        <span>${gameMapLevelLabel(map.level)}</span>
+        <span>${escapeHtml(map.timeSlice || gameMapLevelLabel(map.level))}</span>
       </div>
       ${
         map.points.length
           ? map.points
               .map(
-                (point) => `
-                  <span
-                    class="game-map-marker ${escapeHtml(point.kind)}"
+                (point, index) => `
+                  <button
+                    type="button"
+                    class="game-map-marker ${escapeHtml(point.kind)} ${point.id === selectedPoint?.id ? "selected" : ""}"
+                    data-game-point-select="${escapeHtml(point.id)}"
                     style="left:${Math.max(0, Math.min(1, Number(point.x) || 0)) * 100}%;top:${Math.max(0, Math.min(1, Number(point.y) || 0)) * 100}%"
                     title="${escapeHtml(point.name)}"
-                  ></span>
+                    aria-label="选择地图点 ${escapeHtml(point.name || `点 ${index + 1}`)}"
+                  ><span>${index + 1}</span></button>
                 `
               )
               .join("")
@@ -3406,6 +4023,77 @@ function renderGameMapPreview(map) {
       }
     </div>
   `;
+}
+
+function renderGameSelectedMapPoint(project, map, point) {
+  if (!map) return "";
+  if (!point) {
+    return `
+      <div class="game-selected-point empty">
+        <span>当前点位</span>
+        <strong>暂无地图点</strong>
+        <p>暂无点位描述。</p>
+      </div>
+    `;
+  }
+  const pointIndex = Math.max(0, map.points.findIndex((item) => item.id === point.id));
+  const characters = point.relatedCharacterIds
+    .map((id) => project.characters.find((character) => character.id === id)?.name)
+    .filter(Boolean);
+  const blocks = point.relatedStoryBlockIds
+    .map((id) => project.storyBlocks.find((block) => block.id === id)?.title)
+    .filter(Boolean);
+  return `
+    <div class="game-selected-point">
+      <span>点 ${String(pointIndex + 1).padStart(2, "0")} · ${gamePointKindLabel(point.kind)} · ${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%</span>
+      <strong>${escapeHtml(point.name || "未命名地图点")}</strong>
+      <p>${escapeHtml(point.description || "暂无说明")}</p>
+      <small>${escapeHtml([...characters, ...blocks].join(" / ") || "暂无关联")}</small>
+    </div>
+  `;
+}
+
+function renderGameVectorDrawing(drawing) {
+  if (!drawing || !Array.isArray(drawing.shapes) || !drawing.shapes.length) return "";
+  const width = Math.max(1, Number(drawing.width) || 100);
+  const height = Math.max(1, Number(drawing.height) || 100);
+  const shapes = drawing.shapes
+    .map((shape) => renderGameVectorShape(shape))
+    .filter(Boolean)
+    .join("");
+  if (!shapes) return "";
+  return `
+    <svg class="game-map-vector-layer" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-hidden="true">
+      ${shapes}
+    </svg>
+  `;
+}
+
+function renderGameVectorShape(shape) {
+  if (!shape || typeof shape !== "object") return "";
+  const color = safeSvgColor(shape.color);
+  if (shape.kind === "path") {
+    const points = Array.isArray(shape.points) ? shape.points.map(renderGameVectorPoint).filter(Boolean) : [];
+    if (points.length < 2) return "";
+    return `<polyline points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3" />`;
+  }
+  if (shape.kind === "polygon") {
+    const points = Array.isArray(shape.points) ? shape.points.map(renderGameVectorPoint).filter(Boolean) : [];
+    if (points.length < 3) return "";
+    const fill = safeSvgColor(shape.fill, color);
+    return `<polygon points="${points.map((point) => `${point.x},${point.y}`).join(" ")}" fill="${fill}" fill-opacity="0.32" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" />`;
+  }
+  if (shape.kind === "marker") {
+    const point = renderGameVectorPoint(shape);
+    if (!point) return "";
+    return `<circle cx="${point.x}" cy="${point.y}" r="2.7" fill="${color}" stroke="#fffefa" stroke-width="1.2" />`;
+  }
+  if (shape.kind === "label") {
+    const point = renderGameVectorPoint(shape);
+    if (!point) return "";
+    return `<text x="${point.x}" y="${point.y}" fill="${color}" font-size="4.2" font-weight="700" text-anchor="middle">${escapeHtml(shape.text || shape.label || "")}</text>`;
+  }
+  return "";
 }
 
 function renderGameMapPointForm(project, map) {
@@ -3444,13 +4132,13 @@ function renderGameMapPointForm(project, map) {
   `;
 }
 
-function renderGameMapPointList(project, map) {
+function renderGameMapPointList(project, map, selectedPoint = activeGameMapPoint(map)) {
   if (!map) return "";
   if (!map.points.length) return '<div class="game-empty-list">当前地图还没有地图点。</div>';
   return `
     <div class="game-list map-point-list">
       ${map.points
-        .map((point) => {
+        .map((point, index) => {
           const characters = point.relatedCharacterIds
             .map((id) => project.characters.find((character) => character.id === id)?.name)
             .filter(Boolean);
@@ -3458,13 +4146,13 @@ function renderGameMapPointList(project, map) {
             .map((id) => project.storyBlocks.find((block) => block.id === id)?.title)
             .filter(Boolean);
           return `
-            <article>
-              <div>
-                <span>${gamePointKindLabel(point.kind)} · ${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%</span>
+            <article class="${point.id === selectedPoint?.id ? "selected" : ""}">
+              <button type="button" class="map-point-select" data-game-point-select="${escapeHtml(point.id)}">
+                <span>点 ${String(index + 1).padStart(2, "0")} · ${gamePointKindLabel(point.kind)} · ${Math.round(point.x * 100)}%, ${Math.round(point.y * 100)}%</span>
                 <strong>${escapeHtml(point.name || "未命名地图点")}</strong>
                 <p>${escapeHtml(point.description || "暂无说明")}</p>
                 <small>${escapeHtml([...characters, ...blocks].join(" / ") || "暂无关联")}</small>
-              </div>
+              </button>
               <button class="danger-button" data-delete-game-point="${escapeHtml(point.id)}">删除</button>
             </article>
           `;
@@ -3498,7 +4186,7 @@ function renderGameCharacterList(project) {
         .map(
           (character) => `
             <article>
-              <span class="game-character-avatar" style="--char-color:${escapeHtml(character.color || "#4e83c7")}">${escapeHtml(character.short || character.name.charAt(0) || "?")}</span>
+              <span class="game-character-avatar" style="--char-color:${safeSvgColor(character.color)}">${safeCharacterShort(character)}</span>
               <div>
                 <strong>${escapeHtml(character.name || "未命名人物")}</strong>
                 <p>${escapeHtml(character.role || "暂无定位")}</p>
@@ -3568,6 +4256,9 @@ function bindGamePageInteractions() {
   els.stage.querySelectorAll("[data-game-action='export-md']").forEach((button) => {
     button.addEventListener("click", exportGameMarkdown);
   });
+  els.stage
+    .querySelector("[data-game-action='apply-western-history-reference']")
+    ?.addEventListener("click", applyWesternHistoryReference);
   els.stage.querySelectorAll("[data-game-field]").forEach((field) => {
     field.addEventListener("input", updateGameField);
     field.addEventListener("change", updateGameField);
@@ -3577,10 +4268,15 @@ function bindGamePageInteractions() {
       const project = currentGameProject();
       if (!project) return;
       project.game.activeMapId = button.dataset.gameMapSelect;
+      state.activeGameMapPointId = null;
       touchGameProject(project);
       render();
     });
   });
+  els.stage.querySelectorAll("[data-game-point-select]").forEach((button) => {
+    button.addEventListener("click", () => selectGameMapPoint(button.dataset.gamePointSelect));
+  });
+  els.stage.querySelector("[data-game-action='add-time-map']")?.addEventListener("click", addGameTimeSliceMap);
   els.stage.querySelector("[data-game-action='add-child-map']")?.addEventListener("click", addChildGameMap);
   els.stage.querySelector("[data-game-action='add-point']")?.addEventListener("click", addGameMapPoint);
   els.stage.querySelectorAll("[data-delete-game-point]").forEach((button) => {
@@ -3609,6 +4305,7 @@ function updateGameField(event) {
   }
   if (field.dataset.gameField === "active-map") {
     project.game.activeMapId = value;
+    state.activeGameMapPointId = null;
     touchGameProject(project);
     render();
     return;
@@ -3625,6 +4322,7 @@ function updateGameField(event) {
   if (field.dataset.gameField === "world-overview") project.game.world.overview = value.trim();
   if (field.dataset.gameField === "history-summary") project.game.world.history.summary = value.trim();
   if (field.dataset.gameField === "map-name" && map) map.name = value.trim() || "未命名地图";
+  if (field.dataset.gameField === "map-time-slice" && map) map.timeSlice = value.trim();
   if (field.dataset.gameField === "map-description" && map) map.description = value.trim();
   touchGameProject(project);
   persistState();
@@ -3632,6 +4330,13 @@ function updateGameField(event) {
 
 function gameInput(name) {
   return els.stage.querySelector(`[data-game-input='${name}']`);
+}
+
+function selectGameMapPoint(pointId) {
+  const map = currentGameMap();
+  if (!map || !map.points.some((point) => point.id === pointId)) return;
+  state.activeGameMapPointId = pointId;
+  render();
 }
 
 function addChildGameMap() {
@@ -3644,15 +4349,38 @@ function addChildGameMap() {
     id: createId(`game-map-${level}`),
     parentId: parent.id,
     level,
+    timeSlice: parent.timeSlice || "",
     name: level === "region" ? "新大区域" : "新小区域",
     description: "",
     points: []
   };
   project.game.world.maps.push(map);
   project.game.activeMapId = map.id;
+  state.activeGameMapPointId = null;
   touchGameProject(project);
   render();
   showToast(`已创建${gameMapLevelLabel(level)}地图`);
+}
+
+function addGameTimeSliceMap() {
+  const project = currentGameProject();
+  if (!project) return;
+  pushHistory();
+  const map = {
+    id: createId("game-map-time"),
+    parentId: null,
+    level: "world",
+    timeSlice: "新时间切片",
+    name: "新历史地图",
+    description: "",
+    points: []
+  };
+  project.game.world.maps.push(map);
+  project.game.activeMapId = map.id;
+  state.activeGameMapPointId = null;
+  touchGameProject(project);
+  render();
+  showToast("已创建时间切片地图");
 }
 
 function addGameMapPoint() {
@@ -3667,7 +4395,7 @@ function addGameMapPoint() {
   pushHistory();
   const characterId = gameInput("point-character")?.value || "";
   const blockId = gameInput("point-block")?.value || "";
-  map.points.push({
+  const point = {
     id: createId("game-point"),
     name,
     x: Math.max(0, Math.min(100, Number(gameInput("point-x")?.value) || 0)) / 100,
@@ -3676,7 +4404,9 @@ function addGameMapPoint() {
     description: gameInput("point-description")?.value.trim() || "",
     relatedCharacterIds: characterId ? [characterId] : [],
     relatedStoryBlockIds: blockId ? [blockId] : []
-  });
+  };
+  map.points.push(point);
+  state.activeGameMapPointId = point.id;
   touchGameProject(project);
   render();
   showToast("地图点已添加");
@@ -3688,6 +4418,9 @@ function deleteGameMapPoint(pointId) {
   if (!project || !map || !pointId) return;
   pushHistory();
   map.points = map.points.filter((point) => point.id !== pointId);
+  if (state.activeGameMapPointId === pointId) {
+    state.activeGameMapPointId = map.points[0]?.id || null;
+  }
   touchGameProject(project);
   render();
   showToast("地图点已删除");
@@ -4090,8 +4823,8 @@ function renderCharacterCard(character) {
   return `
     <article
       class="character-card ${character.aiOptimization ? "ai-generated-card ai-generated-character" : ""} ${selected ? "batch-selected" : ""}"
-      data-character-id="${character.id}"
-      style="--character-color:${character.color}"
+      data-character-id="${escapeHtml(character.id)}"
+      style="--character-color:${safeSvgColor(character.color)}"
     >
       <header>
         <span class="character-portrait">${escapeHtml(character.short || character.name.charAt(0))}</span>
@@ -5482,7 +6215,7 @@ function renderPlotCard(block, act) {
     .map((id) => {
       const character = characterById(id);
       if (!character) return "";
-      return `<span class="character-dot" title="${escapeHtml(character.name)}" style="--char-color:${character.color}">${character.short}</span>`;
+      return `<span class="character-dot" title="${escapeHtml(character.name)}" style="--char-color:${safeSvgColor(character.color)}">${safeCharacterShort(character)}</span>`;
     })
     .join("");
 
@@ -5615,7 +6348,7 @@ function renderMicroCard(block, index) {
     .map((id) => {
       const character = characterById(id);
       if (!character) return "";
-      return `<span class="character-option selected" style="pointer-events:none"><i style="--char-color:${character.color}">${character.short}</i>${escapeHtml(character.name)}</span>`;
+      return `<span class="character-option selected" style="pointer-events:none"><i style="--char-color:${safeSvgColor(character.color)}">${safeCharacterShort(character)}</i>${escapeHtml(character.name)}</span>`;
     })
     .join("");
   return `
@@ -5644,6 +6377,15 @@ function renderMinimap() {
 }
 
 function renderCompletion() {
+  if (isGameWorkspaceActive()) {
+    const canvas = activeGameCanvas();
+    const capacity = (canvas?.acts || []).reduce((sum, act) => sum + act.capacity, 0);
+    const itemCount = gameCanvasBlockIds(canvas).length;
+    const percent = capacity ? Math.min(100, Math.round((itemCount / capacity) * 100)) : 0;
+    els.completionText.textContent = `${percent}%`;
+    els.completionBar.style.width = `${percent}%`;
+    return;
+  }
   const capacity = state.acts.reduce((sum, act) => sum + act.capacity, 0);
   const itemCount = currentCanvas()?.type === "branch" ? state.branchNodes.length : state.blocks.length;
   const percent = capacity ? Math.min(100, Math.round((itemCount / capacity) * 100)) : 0;
@@ -6202,14 +6944,20 @@ function extractSelectedPath() {
   showToast(`已提取为线性画布《${canvas.name}》`);
 }
 
-function openDeleteProjectModal(projectId) {
+function openDeleteProjectModal(projectId, kind = "story") {
   if (blockAiTaskAction()) return;
-  const project = state.projects.find((item) => item.id === projectId);
+  const isGameProject = kind === "game";
+  const project = isGameProject
+    ? state.gameProjects.find((item) => item.id === projectId)
+    : state.projects.find((item) => item.id === projectId);
   if (!project) return;
   state.deletingProjectId = projectId;
-  els.deleteProjectAvatar.textContent = project.name.trim().charAt(0) || "画";
+  state.deletingProjectKind = isGameProject ? "game" : "story";
+  els.deleteProjectAvatar.textContent = project.name.trim().charAt(0) || (isGameProject ? "游" : "画");
   els.deleteProjectName.textContent = project.name;
-  els.deleteProjectStats.textContent = `${project.canvases?.length || 0} 张画布 · ${project.storyBlocks?.length || 0} 个剧情块 · ${project.characters?.length || 0} 个角色`;
+  els.deleteProjectStats.textContent = isGameProject
+    ? `${project.canvases?.length || 0} 个剧情画板 · ${project.storyBlocks?.length || 0} 条剧情 · ${project.characters?.length || 0} 个角色 · ${project.game?.world?.maps?.length || 0} 张地图`
+    : `${project.canvases?.length || 0} 张画布 · ${project.storyBlocks?.length || 0} 个剧情块 · ${project.characters?.length || 0} 个角色`;
   els.projectMenu.hidden = true;
   els.workspaceMenu.hidden = true;
   els.deleteProjectModal.hidden = false;
@@ -6218,23 +6966,42 @@ function openDeleteProjectModal(projectId) {
 function closeDeleteProjectModal() {
   els.deleteProjectModal.hidden = true;
   state.deletingProjectId = null;
+  state.deletingProjectKind = "story";
 }
 
 async function deleteProject() {
   if (blockAiTaskAction()) return;
-  const projectIndex = state.projects.findIndex((item) => item.id === state.deletingProjectId);
+  const isGameProject = state.deletingProjectKind === "game";
+  const projectList = isGameProject ? state.gameProjects : state.projects;
+  const projectIndex = projectList.findIndex((item) => item.id === state.deletingProjectId);
   if (projectIndex < 0) return;
-  const deletedProject = state.projects[projectIndex];
-  if (!(await createRecoverySnapshot("delete-project"))) return;
+  const deletedProject = projectList[projectIndex];
+  if (!(await createRecoverySnapshot(isGameProject ? "delete-game-project" : "delete-project"))) return;
   pushHistory();
-  executeWorkspaceCommand({ type: "delete-project", projectId: deletedProject.id });
-  state.section = "canvas";
-  state.view = "mid";
+  executeWorkspaceCommand({
+    type: isGameProject ? "delete-game-project" : "delete-project",
+    projectId: deletedProject.id
+  });
+  if (isGameProject) {
+    state.section = "game";
+    state.gameSection = "base";
+  } else {
+    state.section = "canvas";
+    state.view = "mid";
+  }
   state.activeLayer = null;
   state.characterFilter = null;
   closeDrawer();
   closeDeleteProjectModal();
   render();
+  if (isGameProject) {
+    showToast(
+      state.gameProjects.length
+        ? `已删除游戏文案《${deletedProject.name}》`
+        : `已删除游戏文案《${deletedProject.name}》，当前没有游戏文案`
+    );
+    return;
+  }
   showToast(
     state.projects.length
       ? `已删除《${deletedProject.name}》`
@@ -6303,6 +7070,25 @@ function switchProject(projectId) {
   closeDrawer();
   render();
   showToast(`已切换到《${currentProject().name}》`);
+}
+
+function switchGameProject(projectId) {
+  if (projectId === state.activeGameProjectId) {
+    els.projectMenu.hidden = true;
+    return;
+  }
+  persistState();
+  state.activeGameProjectId = projectId;
+  state.section = "game";
+  normalizeGameSection();
+  state.activeLayer = null;
+  state.characterFilter = null;
+  state.activeGameMapPointId = null;
+  els.projectMenu.hidden = true;
+  els.activeFilter.hidden = true;
+  closeDrawer();
+  render();
+  showToast(`已切换到《${currentGameProject()?.name || "未命名游戏文案"}》`);
 }
 
 function safeFilenamePart(value) {
@@ -6746,9 +7532,9 @@ function openDrawer(blockId, branchNodeId = null) {
       <button
         type="button"
         class="character-option ${block.characters.includes(character.id) ? "selected" : ""}"
-        data-character-option="${character.id}"
+        data-character-option="${escapeHtml(character.id)}"
       >
-        <i style="--char-color:${character.color}">${character.short}</i>${escapeHtml(character.name)}
+        <i style="--char-color:${safeSvgColor(character.color)}">${safeCharacterShort(character)}</i>${escapeHtml(character.name)}
       </button>
     `)
     .join("");
@@ -7088,22 +7874,44 @@ function redo() {
   showToast("已重做上一步");
 }
 
-document.querySelectorAll("[data-nav]").forEach((button) => {
-  button.addEventListener("click", () => {
-    if (state.bulkSelectionSection !== button.dataset.nav) {
-      state.bulkSelectionSection = null;
-      state.selectedBlockIds = [];
-      state.selectedCharacterIds = [];
-    }
-    state.section = button.dataset.nav;
-    state.activeLayer = null;
-    state.characterFilter = null;
-    els.activeFilter.hidden = true;
-    els.projectMenu.hidden = true;
-    els.workspaceMenu.hidden = true;
-    els.viewport.scrollTo({ left: 0, top: 0 });
-    render();
-  });
+function openNavigationTarget(section, gameSection = null) {
+  if (state.bulkSelectionSection !== section) {
+    state.bulkSelectionSection = null;
+    state.selectedBlockIds = [];
+    state.selectedCharacterIds = [];
+  }
+  state.section = section;
+  if (section === "game") {
+    state.gameSection = gameSection || normalizeGameSection();
+  } else {
+    if (section === "canvas") state.view = "mid";
+  }
+  state.activeLayer = null;
+  state.characterFilter = null;
+  els.activeFilter.hidden = true;
+  els.projectMenu.hidden = true;
+  els.workspaceMenu.hidden = true;
+  els.viewport.scrollTo({ left: 0, top: 0 });
+  render();
+}
+
+document.querySelector(".main-nav").addEventListener("click", (event) => {
+  const gameSectionButton = event.target.closest("[data-game-section]");
+  if (gameSectionButton) {
+    openNavigationTarget("game", gameSectionButton.dataset.gameSection);
+    return;
+  }
+
+  const navButton = event.target.closest("[data-nav]");
+  if (navButton) {
+    openNavigationTarget(navButton.dataset.nav);
+    return;
+  }
+
+  const spaceButton = event.target.closest("[data-space-nav]");
+  if (spaceButton) {
+    openNavigationTarget(spaceButton.dataset.spaceNav === "game" ? "game" : "canvas");
+  }
 });
 
 document.querySelector("#projectSwitcher").addEventListener("click", (event) => {
@@ -7112,9 +7920,24 @@ document.querySelector("#projectSwitcher").addEventListener("click", (event) => 
   els.canvasMenu.hidden = true;
   els.workspaceMenu.hidden = true;
 });
-els.projectInfoButton.addEventListener("click", () => openProjectModal("edit"));
+els.projectInfoButton.addEventListener("click", () => {
+  if (isGameWorkspaceActive()) {
+    if (!currentGameProject()) return;
+    state.gameSection = "base";
+    els.projectMenu.hidden = true;
+    render();
+    return;
+  }
+  openProjectModal("edit");
+});
 
-document.querySelector("#newProjectButton").addEventListener("click", () => openProjectModal("create"));
+els.newProjectButton.addEventListener("click", () => {
+  if (isGameWorkspaceActive()) {
+    createGameProjectAndOpen();
+    return;
+  }
+  openProjectModal("create");
+});
 els.canvasSwitcher.addEventListener("click", (event) => {
   event.stopPropagation();
   if (!currentProject()) return;
@@ -7134,10 +7957,22 @@ document.querySelector("#workspaceButton").addEventListener("click", (event) => 
 document.querySelectorAll("[data-workspace-action]").forEach((button) => {
   button.addEventListener("click", () => {
     const action = button.dataset.workspaceAction;
-    if (action === "project-settings") openProjectModal("edit");
+    if (action === "project-settings") {
+      if (isGameWorkspaceActive()) {
+        state.section = "game";
+        state.gameSection = "base";
+        els.workspaceMenu.hidden = true;
+        render();
+      } else {
+        openProjectModal("edit");
+      }
+    }
     if (action === "new-project") openProjectModal("create");
     if (action === "new-game-project") createGameProjectAndOpen();
-    if (action === "delete-project" && currentProject()) openDeleteProjectModal(currentProject().id);
+    if (action === "delete-project") {
+      if (isGameWorkspaceActive() && currentGameProject()) openDeleteProjectModal(currentGameProject().id, "game");
+      else if (currentProject()) openDeleteProjectModal(currentProject().id);
+    }
     if (action === "export-manuscript") exportStoryManuscript();
     if (action === "export") exportWorkspace();
     if (action === "export-game-json") exportGameJson();
@@ -7459,9 +8294,16 @@ window.addEventListener("keydown", (event) => {
     redo();
   }
   if (event.key === "1" && !isFormEditing) {
-    state.section = "canvas";
-    state.view = "mid";
-    render();
+    event.preventDefault();
+    openNavigationTarget("game");
+  }
+  if (event.key === "2" && !isFormEditing) {
+    event.preventDefault();
+    openNavigationTarget("canvas");
+  }
+  if (event.key === "3" && !isFormEditing) {
+    event.preventDefault();
+    openNavigationTarget("templates");
   }
 });
 

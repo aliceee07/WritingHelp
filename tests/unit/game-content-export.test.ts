@@ -95,6 +95,7 @@ function gameProjectFixture(): GameProject {
             id: "map-world",
             parentId: null,
             level: "world",
+            timeSlice: "旧历 30 年后",
             name: "世界地图",
             description: "当前可见区域为雾港群岛。",
             vectorDrawing: {
@@ -149,6 +150,7 @@ describe("game content export", () => {
       coordinates: { x: 0.42, y: 0.31 },
       relatedStoryBlockIds: ["block-2"]
     });
+    expect(exportData.world.maps[0].timeSlice).toBe("旧历 30 年后");
     expect(JSON.stringify(exportData)).not.toContain("vectorDrawing");
     expect(JSON.stringify(exportData)).not.toContain("referenceUrl");
     expect(JSON.stringify(exportData)).not.toContain("referenceAssetId");
@@ -162,6 +164,7 @@ describe("game content export", () => {
     expect(markdown).toContain("# 雾港旧约");
     expect(markdown).toContain("- 导出目标：ai-markdown-review");
     expect(markdown).toContain("## 世界地图");
+    expect(markdown).toContain("- 时间切片：旧历 30 年后");
     expect(markdown).toContain("#### 旧灯塔");
     expect(markdown).toContain("- 关联人物：林潮");
     expect(markdown).toContain("## 剧情画板");

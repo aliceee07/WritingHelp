@@ -47,6 +47,7 @@ function exportMaps(project: GameProject): GameContentExportMap[] {
     id: map.id,
     parentId: map.parentId,
     level: map.level,
+    timeSlice: map.timeSlice,
     name: map.name,
     description: map.description,
     points: map.points.map((point) => ({
@@ -164,6 +165,7 @@ export function generateGameContentMarkdown(exportData: GameContentExport): stri
       const parentName = map.parentId ? mapById.get(map.parentId)?.name || map.parentId : "无";
       lines.push(`### ${lineText(map.name, "未命名地图")}`, "");
       lines.push(`- 层级：${map.level}`);
+      if (map.timeSlice) lines.push(`- 时间切片：${lineText(map.timeSlice)}`);
       lines.push(`- 父地图：${markdownText(parentName)}`);
       lines.push(`- 说明：${lineText(map.description)}`, "");
       if (!map.points.length) {
