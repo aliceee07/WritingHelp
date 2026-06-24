@@ -1,4 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function enterStoryCanvas(page: Page) {
+  await page.locator('.main-nav [data-nav-toggle^="story:"]').first().click();
+  await openStorySection(page, "canvas");
+}
+
+async function openStorySection(page: Page, target: string) {
+  await page
+    .locator(`.main-nav .nav-subentry[data-nav-space="story"][data-nav-target="${target}"]`)
+    .first()
+    .click();
+}
 
 function buildOptimizationResult(requestBody: {
   messages?: Array<{ content?: string }>;
@@ -88,9 +100,10 @@ test("creates an independent AI branch canvas from the selected source", async (
 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   const originalNodeCount = await page.locator("[data-branch-node]").count();
 
-  await page.locator('[data-nav="ai"]').click();
+  await openStorySection(page, "ai");
   await expect(page.locator(".ai-page")).toBeVisible();
   await expect(page.locator("#aiSourceCanvas")).toHaveValue("canvas-jade-branch");
   await expect(page.locator("#aiScope")).toHaveValue("branch-full");
@@ -106,13 +119,13 @@ test("creates an independent AI branch canvas from the selected source", async (
   await expect(page.locator(".branch-node.ai-generated-card")).toHaveCount(originalNodeCount);
   await expect(page.locator(".branch-node .ai-generated-badge").first()).toHaveText("AI生成");
 
-  await page.locator('[data-nav="blocks"]').click();
+  await openStorySection(page, "blocks");
   await expect(page.locator(".block-library-card.ai-generated-card").first()).toBeVisible();
   await expect(page.locator('[data-library-block="jade-opening"]')).not.toHaveClass(
     /ai-generated-card/
   );
 
-  await page.locator('[data-nav="characters"]').click();
+  await openStorySection(page, "characters");
   await expect(page.locator(".character-card.ai-generated-character").first()).toBeVisible();
   await expect(page.locator(".character-card.ai-generated-character .ai-generated-badge").first()).toHaveText(
     "AI生成"
@@ -144,7 +157,8 @@ test("shows connection progress and the received service reply", async ({ page }
 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
-  await page.locator('[data-nav="ai"]').click();
+  await enterStoryCanvas(page);
+  await openStorySection(page, "ai");
   await page.locator("#aiApiKey").fill("test-key");
   await page.locator("#testAiConnectionButton").click();
 
@@ -177,7 +191,8 @@ test("shows actionable diagnostics when a long AI request fails", async ({ page 
 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
-  await page.locator('[data-nav="ai"]').click();
+  await enterStoryCanvas(page);
+  await openStorySection(page, "ai");
   await page.locator("#aiApiKey").fill("test-key");
   await page.locator("#runAiOptimizationButton").click();
 
@@ -214,7 +229,8 @@ test("minimizes a running AI task, allows editing, and locks conflicting actions
 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
-  await page.locator('[data-nav="ai"]').click();
+  await enterStoryCanvas(page);
+  await openStorySection(page, "ai");
   await page.locator("#aiApiKey").fill("test-key");
   await page.locator("#runAiOptimizationButton").click();
 
@@ -225,18 +241,18 @@ test("minimizes a running AI task, allows editing, and locks conflicting actions
   await expect(page.locator("#aiTaskModal")).toBeHidden();
   await expect(page.locator("#aiTaskDock")).toBeVisible();
 
-  await page.locator('[data-nav="characters"]').click();
+  await openStorySection(page, "characters");
   await page.locator("[data-edit-character]").first().click();
   await page.locator("#characterRoleInput").fill("后台任务期间可编辑");
   await page.locator("#saveCharacterButton").click();
   await expect(page.locator(".character-card").first()).toContainText("后台任务期间可编辑");
 
-  await page.locator('[data-nav="ai"]').click();
+  await openStorySection(page, "ai");
   await page.locator("#runAiOptimizationButton").click({ force: true });
   await expect(page.locator("#toast")).toHaveText(
     "AI操作中已经锁定，待上一个任务完成后才可以点击"
   );
-  await page.locator('[data-nav="characters"]').click();
+  await openStorySection(page, "characters");
 
   releaseRequest?.();
   await expect(page.locator("#aiTaskDock")).toHaveClass(/success/);

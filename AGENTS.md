@@ -8,7 +8,8 @@
 2. 读 `docs/ai-workflow.md`，按统一工作流制定计划和验收条件。
 3. 读 `docs/architecture.md`、`docs/data-model.md`、`docs/storage-and-recovery.md`、`docs/testing.md` 中与任务相关的部分。
 4. 涉及游戏文案、世界观、地图、游戏项目类型或 JSON 输出时，必须读 `docs/game-content-expansion-plan.md`。
-5. 如果文档和代码冲突，以代码审查结果为准，并在本次修改中同步修正文档。
+5. 涉及界面表现、侧边栏导航、字体或交互改动时，必须读并遵守 `docs/ui-design-guidelines.md`。
+6. 如果文档和代码冲突，以代码审查结果为准，并在本次修改中同步修正文档。
 
 ## 产品边界
 

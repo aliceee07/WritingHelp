@@ -71,7 +71,12 @@ try {
     throw new Error("Copied browser profile does not contain an AI API key");
   }
 
-  await page.locator('[data-nav="ai"]').click({ force: true });
+  // 进入 AI 区：在常驻导航树里展开戏剧作品节点，再点「AI 剧本优化」功能区叶子。
+  await page.locator('.main-nav [data-nav-toggle^="story:"]').first().click();
+  await page
+    .locator('.main-nav .nav-subentry[data-nav-space="story"][data-nav-target="ai"]')
+    .first()
+    .click();
   await page.locator("#aiSourceCanvas").waitFor({ state: "visible" });
 
   const sourceOptions = await page.locator("#aiSourceCanvas option").evaluateAll((options) =>

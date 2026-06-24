@@ -57,9 +57,12 @@ application/        domain/          persistence/
 
 仅存在于会话中的 UI 状态：
 
-- 当前页面、缩放、筛选和打开的弹窗。
+- 当前页面、Hub 空间、工作台子区域、缩放、筛选和打开的弹窗。
+- 侧边栏作品树展开状态（`expandedNav`，会话级，不持久化）。
 - 撤销/重做历史。
 - 保存状态与错误。
+
+导航 DOM 约定与折叠树交互见 `docs/ui-design-guidelines.md`。
 
 恢复快照独立存储，不嵌入工作区文档。
 

@@ -163,4 +163,30 @@ describe("migrateWorkspaceDocument", () => {
       })
     );
   });
+
+  test("normalizes saved templates and restores the active template", () => {
+    const result = migrateWorkspaceDocument(
+      {
+        schemaVersion: 8,
+        revision: 1,
+        activeProjectId: null,
+        projects: [],
+        activeGameProjectId: null,
+        gameProjects: [],
+        activeTemplateId: "template-1",
+        templates: [{ id: "template-1", name: "World guide", summary: "A guide", content: "Reusable notes" }]
+      },
+      "2026-06-24T00:00:00.000Z"
+    );
+
+    expect(result.activeTemplateId).toBe("template-1");
+    expect(result.templates).toEqual([
+      expect.objectContaining({
+        id: "template-1",
+        name: "World guide",
+        content: "Reusable notes",
+        createdAt: "2026-06-24T00:00:00.000Z"
+      })
+    ]);
+  });
 });

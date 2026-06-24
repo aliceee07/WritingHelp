@@ -20,7 +20,7 @@
           </div>
         </div>
 
-        <button class="project-switcher" id="projectSwitcher">
+        <button class="project-switcher" id="projectSwitcher" hidden>
           <span class="project-avatar" id="projectAvatarLabel">雾</span>
           <span class="project-copy">
             <small id="projectScopeLabel">当前作品</small>
@@ -28,7 +28,7 @@
           </span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4" /></svg>
         </button>
-        <button class="project-info-button" id="projectInfoButton">
+        <button class="project-info-button" id="projectInfoButton" hidden>
           <svg viewBox="0 0 24 24"><path d="m4 20 4-1 11-11-3-3L5 16zM14 7l3 3"/></svg>
           <span>编辑作品信息</span>
         </button>
@@ -44,61 +44,30 @@
           </button>
         </div>
 
-        <nav class="main-nav" aria-label="主导航">
+        <nav class="main-nav" aria-label="创作空间">
           <div class="nav-space game-space">
-            <button class="nav-space-button game-nav-item" data-space-nav="game" data-nav="game">
+            <button class="nav-space-button game-nav-item" data-hub-space="game" aria-expanded="true">
               <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M8 9h3v3H8zM14 9h2M14 13h4M8 16h8"/></svg>
               <span>游戏文案画布</span>
-              <kbd>键 1</kbd>
+              <svg class="nav-space-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
             </button>
-            <div class="nav-subitems">
-              <button class="nav-item" data-game-section="base" data-short="基">
-                <span>项目基底</span>
-              </button>
-              <button class="nav-item" data-game-section="world" data-short="世">
-                <span>世界观</span>
-              </button>
-              <button class="nav-item" data-game-section="map" data-short="图">
-                <span>地图</span>
-              </button>
-              <button class="nav-item" data-game-section="characters" data-short="人">
-                <span>人物</span>
-              </button>
-              <button class="nav-item" data-game-section="story" data-short="剧">
-                <span>剧情</span>
-              </button>
-            </div>
+            <div class="nav-subitems" id="gameWorkspaceNav"></div>
           </div>
           <div class="nav-space story-space">
-            <button class="nav-space-button" data-space-nav="story">
+            <button class="nav-space-button" data-hub-space="story" aria-expanded="true">
               <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 4v16M8 10h13"/></svg>
               <span>戏剧创作画布</span>
-              <kbd>键 2</kbd>
+              <svg class="nav-space-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
             </button>
-            <div class="nav-subitems">
-              <button class="nav-item active" data-nav="canvas" data-short="画">
-                <span>剧情画布</span>
-              </button>
-              <button class="nav-item" data-nav="blocks" data-short="块">
-                <span>剧情块库</span>
-              </button>
-              <button class="nav-item" data-nav="characters" data-short="角">
-                <span>角色档案</span>
-              </button>
-              <button class="nav-item" data-nav="notes" data-short="记">
-                <span>创作笔记</span>
-              </button>
-              <button class="nav-item ai-nav-item" data-nav="ai" data-short="AI">
-                <span>AI 剧本优化</span>
-              </button>
-            </div>
+            <div class="nav-subitems" id="storyWorkspaceNav"></div>
           </div>
           <div class="nav-space template-space">
-            <button class="nav-space-button" data-nav="templates">
+            <button class="nav-space-button" data-hub-space="templates" aria-expanded="true">
               <svg viewBox="0 0 24 24"><path d="M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v5H4zM13 14h7v5h-7z"/></svg>
               <span>模板库</span>
-              <kbd>键 3</kbd>
+              <svg class="nav-space-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
             </button>
+            <div class="nav-subitems" id="templateWorkspaceNav"></div>
           </div>
         </nav>
 

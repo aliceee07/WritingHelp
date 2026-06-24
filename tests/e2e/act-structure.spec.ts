@@ -1,4 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function enterStoryCanvas(page: Page) {
+  await page.locator('.main-nav [data-nav-toggle^="story:"]').first().click();
+  await page
+    .locator('.main-nav .nav-subentry[data-nav-space="story"][data-nav-target="canvas"]')
+    .first()
+    .click();
+}
 
 test("supports editing, adding, and deleting acts after a branch canvas is created", async ({
   page
@@ -11,6 +19,7 @@ test("supports editing, adding, and deleting acts after a branch canvas is creat
 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   const originalNodeCount = await page.locator("[data-branch-node]").count();
 
   await page.locator("#structureButton").click();
@@ -42,6 +51,8 @@ test("supports editing, adding, and deleting acts after a branch canvas is creat
 
   await page.locator("[data-close-modal]").first().click();
   await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator("#structureButton").click();
   await expect(page.locator(".structure-act-row")).toHaveCount(5);
   await expect(page.locator("#structureActList")).toContainText("第五幕 · 补叙");
@@ -51,6 +62,7 @@ test("supports editing, adding, and deleting acts after a branch canvas is creat
 test("shows editable act dividers and reassigns nodes when a divider moves", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
 
   await expect(page.locator(".branch-act-divider")).toHaveCount(5);
   await expect(page.locator(".branch-act-card")).toHaveCount(5);
@@ -76,12 +88,16 @@ test("shows editable act dividers and reassigns nodes when a divider moves", asy
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await expect(page.locator('[data-branch-act-divider="1"]')).toContainText("节点列 4-5");
   await expect(page.locator('[data-branch-act-divider="1"]')).toContainText("重新对抗");
 });
 
 test("inserts a dragged branch node and shifts later nodes", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator("#addBranchNodeButton").click();
   await page.locator("#branchNodeTitleInput").fill("独立拖拽节点");
   await page.locator("#branchPredecessorInput").selectOption("");
@@ -113,6 +129,8 @@ test("inserts a dragged branch node and shifts later nodes", async ({ page }) =>
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await expect(page.locator(`[data-branch-node="${nodeId}"]`)).toHaveAttribute("data-node-step", "1");
   await expect(page.locator('[data-branch-node="node-jade-commission"]')).toHaveAttribute(
     "data-node-step",

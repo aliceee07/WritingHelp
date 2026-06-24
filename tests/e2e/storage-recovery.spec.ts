@@ -1,5 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+
+async function enterStoryCanvas(page: Page) {
+  await page.locator('.main-nav [data-nav-toggle^="story:"]').first().click();
+  await openStorySection(page, "canvas");
+}
+
+async function openStorySection(page: Page, target: string) {
+  await page
+    .locator(`.main-nav .nav-subentry[data-nav-space="story"][data-nav-target="${target}"]`)
+    .first()
+    .click();
+}
 
 test("starts without console errors and reports a successful local save", async ({ page }) => {
   const errors: string[] = [];
@@ -19,6 +31,7 @@ test("starts without console errors and reports a successful local save", async 
 test("shows the canvas switcher menu above the toolbar", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator("#canvasSwitcher").click();
   await expect(page.locator("#canvasMenu")).toBeVisible();
 
@@ -91,21 +104,26 @@ test("persists edits in IndexedDB and restores them after reload", async ({ page
 test("exposes project information editing and saves a long script synopsis", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
-  await expect(page.locator("#projectInfoButton")).toBeVisible();
 
   const synopsis =
     "这是剧本总简介，用于说明故事背景、主要人物目标、核心冲突和最终走向。".repeat(6);
   expect(synopsis.length).toBeGreaterThan(160);
 
-  await page.locator("#projectInfoButton").click();
+  // #projectInfoButton has a persistent `hidden` attribute (display:none !important via CSS);
+  // project settings are accessed through the workspace button menu instead.
+  await page.locator("#workspaceButton").click();
+  await page.locator("[data-workspace-action='project-settings']").click();
   await expect(page.locator("#projectModalTitle")).toHaveText("编辑作品信息");
   await expect(page.getByText("剧本总简介", { exact: true })).toBeVisible();
   await page.locator("#projectLoglineInput").fill(synopsis);
   await page.locator("#saveProjectButton").click();
 
+  await enterStoryCanvas(page);
   await expect(page.locator(".branch-story-header > div:first-child > p")).toHaveText(synopsis);
   await page.evaluate(() => window.actCanvasRuntime.flush());
   await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await expect(page.locator(".branch-story-header > div:first-child > p")).toHaveText(synopsis);
 });
 
@@ -266,6 +284,8 @@ test("upgrades the saved jade dungeon to the five-act deep-door revision", async
 
 test("adds a branch node without overlap and supports workspace-level undo", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator('[data-add-after="node-jade-opening"]').click();
   await page.locator("#branchNodeTitleInput").fill("新增验证节点");
   await page.locator("#saveBranchNodeButton").click();
@@ -291,6 +311,7 @@ test("adds a branch node without overlap and supports workspace-level undo", asy
 test("reconnects existing branch nodes after deleting a middle story block", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
 
   await page.locator('[data-edit-branch-block="node-jade-empty-case"]').click();
   await page.locator("#deleteBlock").click();
@@ -319,6 +340,8 @@ test("reconnects existing branch nodes after deleting a middle story block", asy
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await expect(
     page.locator(
       '[data-edge-from="node-jade-commission"][data-edge-to="node-jade-relative"]'
@@ -331,13 +354,14 @@ test("keeps reused blocks off-canvas and reconnects a new branch to an existing 
 }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
 
-  await page.locator('[data-nav="blocks"]').click();
+  await openStorySection(page, "blocks");
   await page.locator("#sectionAddButton").click();
   await page.locator("#blockTitle").fill("库中未上画布剧情");
   await page.locator("#saveBlock").click();
 
-  await page.locator('[data-nav="canvas"]').click();
+  await openStorySection(page, "canvas");
   const initialNodeCount = await page.locator("[data-branch-node]").count();
   await page.locator('[data-add-after="node-jade-purpose-clue"]').click();
   await page.locator('[data-node-source="reuse"]').click();
@@ -378,6 +402,8 @@ test("keeps reused blocks off-canvas and reconnects a new branch to an existing 
 
 test("keeps shared story block content consistent across canvases", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator('[data-edit-branch-block="node-jade-opening"]').click();
   await page.locator("#blockTitle").fill("跨画布共享标题");
   await page.locator("#saveBlock").click();
@@ -393,7 +419,7 @@ test("keeps shared story block content consistent across canvases", async ({ pag
   await page.locator("#removeBlock").click();
   await expect(page.getByText("跨画布共享标题", { exact: true })).toHaveCount(0);
 
-  await page.locator('[data-nav="blocks"]').click();
+  await openStorySection(page, "blocks");
   await expect(page.getByText("跨画布共享标题", { exact: true })).toBeVisible();
 });
 
@@ -447,11 +473,12 @@ test("exports a valid JSON backup that can restore the workspace", async ({ page
     await page.evaluate((workspace) => window.actCanvasRuntime.validate(workspace).valid, backup.workspace)
   ).toBe(true);
 
+  // The incremental merge skips projects with the same ID, so delete the project first
+  // to allow the backup to be re-imported as a new entry.
   await page.locator("#workspaceButton").click();
-  await page.locator("[data-workspace-action='project-settings']").click();
-  await page.locator("#projectNameInput").fill("导入前临时名称");
-  await page.locator("#saveProjectButton").click();
-  await expect(page.locator("#projectNameLabel")).toHaveText("导入前临时名称");
+  await page.locator("[data-workspace-action='delete-project']").click();
+  await page.locator("#confirmDeleteProjectButton").click();
+  await expect(page.locator("#projectNameLabel")).toHaveText("尚无画布");
 
   page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#workspaceImportInput").setInputFiles(downloadPath as string);
@@ -509,9 +536,22 @@ test("restores a project from the local snapshot created before deletion", async
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 });
 
+test("exposes deletion from a story project's overview details", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="story"]').click();
+  await page.locator('#canvasStage [data-hub-item="story"]').click();
+  await expect(page.locator('[data-hub-action="delete-project"]')).toBeVisible();
+  await page.locator('[data-hub-action="delete-project"]').click();
+  await expect(page.locator("#deleteProjectModal")).toBeVisible();
+  await expect(page.locator("#deleteProjectModal")).toContainText("玉佩副本");
+});
+
 test("keeps the application chrome and detail drawer inside a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   const initialMetrics = await page.evaluate(() => ({
     bodyWidth: document.body.scrollWidth,
@@ -521,6 +561,7 @@ test("keeps the application chrome and detail drawer inside a narrow viewport", 
   expect(initialMetrics.bodyWidth).toBeLessThanOrEqual(initialMetrics.viewportWidth);
   expect(initialMetrics.topbarRight).toBeLessThanOrEqual(initialMetrics.viewportWidth);
 
+  await enterStoryCanvas(page);
   await page.locator('[data-edit-branch-block="node-jade-opening"]').click();
   await expect(page.locator("#detailDrawer")).toHaveClass(/open/);
   const drawerBox = await page.locator("#detailDrawer").boundingBox();
@@ -531,7 +572,8 @@ test("keeps the application chrome and detail drawer inside a narrow viewport", 
 test("keeps character drafts open when clicking the backdrop or pressing Escape", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
-  await page.locator('[data-nav="characters"]').click();
+  await enterStoryCanvas(page);
+  await openStorySection(page, "characters");
   await page.locator("#sectionAddButton").click();
   await page.locator("#characterNameInput").fill("未保存角色草稿");
 
@@ -549,6 +591,8 @@ test("keeps character drafts open when clicking the backdrop or pressing Escape"
 
 test("keeps story block drafts open during outside clicks and text undo", async ({ page }) => {
   await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
   await page.locator('[data-edit-branch-block="node-jade-opening"]').click();
   await page.locator("#blockTitle").fill("未保存剧情块草稿");
 
@@ -569,8 +613,9 @@ test("keeps story block drafts open during outside clicks and text undo", async 
 test("bulk deletes story blocks and characters with one undo per batch", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
 
-  await page.locator('[data-nav="blocks"]').click();
+  await openStorySection(page, "blocks");
   const initialBlockCount = await page.locator(".block-library-card").count();
   await page.locator("#sectionBulkButton").click();
   await expect(page.locator(".batch-selection-bar")).toBeVisible();
@@ -586,7 +631,7 @@ test("bulk deletes story blocks and characters with one undo per batch", async (
   await page.locator("#undoButton").click();
   await expect(page.locator(".block-library-card")).toHaveCount(initialBlockCount);
 
-  await page.locator('[data-nav="characters"]').click();
+  await openStorySection(page, "characters");
   const initialCharacterCount = await page.locator(".character-card").count();
   await page.locator("#sectionBulkButton").click();
   await page.locator("[data-batch-select-character]").nth(0).click();

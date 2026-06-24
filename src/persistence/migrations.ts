@@ -5,6 +5,7 @@ import type {
   NarrativeCanvas,
   Project,
   StoryBlock,
+  WorkspaceTemplate,
   WorkspaceDocument
 } from "../domain/types";
 import { compactBranchLayout, normalizeBranchActBreaks } from "../domain/branch-layout";
@@ -26,6 +27,11 @@ type LegacyGameProject = Partial<GameProject> & {
   name: string;
   acts?: Project["canvases"][number]["acts"];
   blocks?: LegacyBlock[];
+};
+
+type LegacyTemplate = Partial<WorkspaceTemplate> & {
+  id?: string;
+  name?: string;
 };
 
 function normalizeCanvas(canvas: NarrativeCanvas): NarrativeCanvas {
@@ -191,6 +197,18 @@ function normalizeGameProject(project: LegacyGameProject, now: string): GameProj
   };
 }
 
+function normalizeTemplate(template: LegacyTemplate, index: number, now: string): WorkspaceTemplate {
+  return {
+    id: template.id || `template-migrated-${index}`,
+    name: template.name || "未命名模板",
+    summary: template.summary || "",
+    content: template.content || "",
+    ...(template.preset === "western-history" ? { preset: "western-history" as const } : {}),
+    createdAt: template.createdAt || now,
+    updatedAt: template.updatedAt || now
+  };
+}
+
 export function migrateWorkspaceDocument(input: unknown, now = new Date().toISOString()): WorkspaceDocument {
   if (!input || typeof input !== "object") throw new Error("工作区必须是对象");
   const source = structuredClone(input) as Partial<WorkspaceDocument> & {
@@ -202,6 +220,9 @@ export function migrateWorkspaceDocument(input: unknown, now = new Date().toISOS
   const gameProjects = Array.isArray(source.gameProjects)
     ? source.gameProjects.map((project) => normalizeGameProject(project, now))
     : [];
+  const templates = Array.isArray(source.templates)
+    ? source.templates.map((template, index) => normalizeTemplate(template as LegacyTemplate, index, now))
+    : [];
   return {
     schemaVersion: 8,
     revision: Number(source.revision || 0),
@@ -212,6 +233,11 @@ export function migrateWorkspaceDocument(input: unknown, now = new Date().toISOS
       gameProjects.find((project) => project.id === source.activeGameProjectId)?.id ||
       gameProjects[0]?.id ||
       null,
-    gameProjects
+    gameProjects,
+    templates,
+    activeTemplateId:
+      templates.find((template) => template.id === source.activeTemplateId)?.id ||
+      templates[0]?.id ||
+      null
   };
 }

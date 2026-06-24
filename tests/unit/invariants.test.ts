@@ -70,6 +70,29 @@ describe("validateWorkspaceDocument", () => {
     expect(validateWorkspaceDocument(workspace())).toEqual({ valid: true, issues: [] });
   });
 
+  test("accepts valid templates and rejects invalid active template references", () => {
+    const validDocument: WorkspaceDocument = {
+      ...workspace(),
+      templates: [
+        {
+          id: "template-1",
+          name: "World guide",
+          summary: "A guide",
+          content: "Reusable notes",
+          createdAt: "2026-06-24T00:00:00.000Z",
+          updatedAt: "2026-06-24T00:00:00.000Z"
+        }
+      ],
+      activeTemplateId: "template-1"
+    };
+    expect(validateWorkspaceDocument(validDocument)).toEqual({ valid: true, issues: [] });
+
+    validDocument.activeTemplateId = "missing-template";
+    expect(validateWorkspaceDocument(validDocument).issues.map((issue) => issue.code)).toContain(
+      "invalid-active-template"
+    );
+  });
+
   test("rejects unsupported schemas and missing game project fields", () => {
     const document = {
       ...workspace(),

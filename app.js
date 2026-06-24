@@ -1801,6 +1801,25 @@ function createGameProject(name = "未命名游戏文案", logline = "") {
   };
 }
 
+function createWesternHistoryTemplate() {
+  const now = new Date().toISOString();
+  return {
+    id: "template-western-history",
+    name: "欧美历史参考",
+    summary: "以欧洲与美洲真实历史切片，建立世界观、时代与地图资料的起点。",
+    content: "将真实历史中的迁徙、联盟、城市化、帝国公民权、宗教共同体、海上扩张、殖民制度、疫病生态、强制劳役、边疆混合社会与身份分层，抽象为世界观机制。\n\n适用于：世界观底座、历史时代条目、时间切片地图与评审资料。",
+    preset: "western-history",
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+function ensureWorkspaceTemplates(templates) {
+  const list = Array.isArray(templates) ? templates : [];
+  const hasWesternReference = list.some((template) => template?.preset === "western-history");
+  return hasWesternReference ? list : [createWesternHistoryTemplate(), ...list];
+}
+
 const WESTERN_HISTORY_REFERENCE = {
   overview: `【欧美历史参考层】
 本项目当前采用真实欧美历史作为世界观底座，不把任何真实民族、人群或文明预设成物种。后续如果要做人类、兽人、精灵等多物种设定，只从这些历史机制中抽象：迁徙、联盟、城市化、帝国公民权、宗教共同体、海上扩张、殖民制度、疫病生态、强制劳役、边疆混合社会与身份分层。
@@ -2376,6 +2395,9 @@ const state = {
   gameProjects: workspaceData.gameProjects || [],
   activeGameProjectId:
     workspaceData.activeGameProjectId || workspaceData.gameProjects?.[0]?.id || null,
+  templates: ensureWorkspaceTemplates(workspaceData.templates),
+  activeTemplateId:
+    workspaceData.activeTemplateId || ensureWorkspaceTemplates(workspaceData.templates)[0]?.id || null,
   activeCanvasId: null,
   acts: [],
   blocks: [],
@@ -2385,8 +2407,19 @@ const state = {
   branchRouteSelections: {},
   characters: [],
   notes: [],
-  section: "canvas",
+  section: "home",
+  workspaceMode: "home",
+  // 初始空间按现有项目类型推断：优先戏剧作品，其次游戏文案，否则模板库。
+  hubSpace: workspaceData.projects?.length
+    ? "story"
+    : workspaceData.gameProjects?.length
+      ? "game"
+      : "templates",
+  expandedNav: new Set(),
+  // 会话级：被用户折叠的一级空间集合（默认全部展开，不持久化进 WorkspaceDocument）。
+  collapsedSpaces: new Set(),
   gameSection: "base",
+  templateSection: "overview",
   view: "mid",
   focusedAct: 0,
   zoom: 1,
@@ -2429,15 +2462,14 @@ const state = {
 };
 
 const gameSectionLabels = {
-  base: "项目基底",
-  world: "世界观",
+  base: "项目与世界观",
   map: "地图",
   characters: "人物",
   story: "剧情"
 };
 
 function isGameWorkspaceActive() {
-  return state.section === "game";
+  return state.workspaceMode === "workbench" && state.section === "game";
 }
 
 function normalizeGameSection() {
@@ -2446,15 +2478,39 @@ function normalizeGameSection() {
 }
 
 function currentProject() {
-  return state.projects.find((project) => project.id === state.activeProjectId) || state.projects[0] || null;
+  return state.projects.find((project) => project.id === state.activeProjectId) || null;
 }
 
 function currentGameProject() {
-  return (
-    state.gameProjects.find((project) => project.id === state.activeGameProjectId) ||
-    state.gameProjects[0] ||
-    null
-  );
+  return state.gameProjects.find((project) => project.id === state.activeGameProjectId) || null;
+}
+
+// 纠正活动选择：当 activeXxxId 失效（被删除/导入后不一致）但列表非空时，
+// 显式选回首项并写回 state，避免每次渲染隐式回退到 [0] 写错项目。
+function ensureActiveSelections() {
+  if (state.projects.length) {
+    if (!state.projects.some((project) => project.id === state.activeProjectId)) {
+      state.activeProjectId = state.projects[0].id;
+      loadActiveProject();
+    }
+  } else if (state.activeProjectId !== null) {
+    state.activeProjectId = null;
+    loadActiveProject();
+  }
+  if (state.gameProjects.length) {
+    if (!state.gameProjects.some((project) => project.id === state.activeGameProjectId)) {
+      state.activeGameProjectId = state.gameProjects[0].id;
+    }
+  } else if (state.activeGameProjectId !== null) {
+    state.activeGameProjectId = null;
+  }
+  if (state.templates.length) {
+    if (!state.templates.some((template) => template.id === state.activeTemplateId)) {
+      state.activeTemplateId = state.templates[0].id;
+    }
+  } else if (state.activeTemplateId !== null) {
+    state.activeTemplateId = null;
+  }
 }
 
 function currentCanvas() {
@@ -2613,7 +2669,9 @@ function currentWorkspaceDocument() {
     activeProjectId: state.activeProjectId,
     projects: state.projects,
     activeGameProjectId: state.activeGameProjectId,
-    gameProjects: state.gameProjects
+    gameProjects: state.gameProjects,
+    activeTemplateId: state.activeTemplateId,
+    templates: state.templates
   };
 }
 
@@ -2624,6 +2682,8 @@ function applyWorkspaceDocument(document) {
   state.activeProjectId = document.activeProjectId;
   state.gameProjects = document.gameProjects || [];
   state.activeGameProjectId = document.activeGameProjectId || state.gameProjects[0]?.id || null;
+  state.templates = ensureWorkspaceTemplates(document.templates);
+  state.activeTemplateId = document.activeTemplateId || state.templates[0]?.id || null;
   loadActiveProject();
 }
 
@@ -2904,6 +2964,14 @@ function snapshotReasonLabel(reason) {
   return labels[reason] || reason || "自动快照";
 }
 
+function currentTemplate() {
+  return (
+    state.templates.find((template) => template.id === state.activeTemplateId) ||
+    state.templates[0] ||
+    null
+  );
+}
+
 function snapshotWorkspaceSummary(document) {
   const storyProjectCount = Array.isArray(document?.projects) ? document.projects.length : 0;
   const gameProjectCount = Array.isArray(document?.gameProjects) ? document.gameProjects.length : 0;
@@ -3055,7 +3123,9 @@ function createHistorySnapshot() {
     activeProjectId: state.activeProjectId,
     projects: state.projects,
     activeGameProjectId: state.activeGameProjectId,
-    gameProjects: state.gameProjects
+    gameProjects: state.gameProjects,
+    activeTemplateId: state.activeTemplateId,
+    templates: state.templates
   });
 }
 
@@ -3071,6 +3141,8 @@ function restoreHistorySnapshot(snapshot) {
   state.activeProjectId = parsed.activeProjectId || state.projects[0]?.id || null;
   state.gameProjects = parsed.gameProjects || [];
   state.activeGameProjectId = parsed.activeGameProjectId || state.gameProjects[0]?.id || null;
+  state.templates = ensureWorkspaceTemplates(parsed.templates);
+  state.activeTemplateId = parsed.activeTemplateId || state.templates[0]?.id || null;
   state.activeLayer = null;
   state.characterFilter = null;
   state.selectedBranchNodeId = null;
@@ -3083,6 +3155,267 @@ function showToast(message) {
   els.toast.classList.add("show");
   window.clearTimeout(showToast.timer);
   showToast.timer = window.setTimeout(() => els.toast.classList.remove("show"), 1800);
+}
+
+function workspaceNavItem(label, attributes, active = false, short = "") {
+  return `<button class="nav-item ${active ? "active" : ""}" ${attributes} data-short="${escapeHtml(short || label.charAt(0))}"><span>${escapeHtml(label)}</span></button>`;
+}
+
+function renderSidebarNavigation() {
+  // 侧边栏在所有模式（主页/详情/工作台）下都渲染完整的多层级树：
+  // 一级空间 → 作品（可折叠）→ 功能区叶子。一级空间按钮只控制本空间在左栏的
+  // 折叠/展开，不切换右侧内容；右侧内容只由叶子点击（enterWorkbenchSection）改变。
+  const containers = {
+    game: document.querySelector("#gameWorkspaceNav"),
+    story: document.querySelector("#storyWorkspaceNav"),
+    templates: document.querySelector("#templateWorkspaceNav")
+  };
+  const workbench = state.workspaceMode === "workbench";
+  const activeSpace = state.hubSpace;
+
+  for (const [space, container] of Object.entries(containers)) {
+    const spaceButton = document.querySelector(`.main-nav [data-hub-space="${space}"]`);
+    const navSpace = spaceButton?.closest(".nav-space");
+    const spaceCollapsed = state.collapsedSpaces.has(space);
+    if (spaceButton) {
+      // 高亮当前所在空间，便于定位；同时反映本空间在左栏的折叠态。
+      spaceButton.classList.toggle("active", space === activeSpace);
+      spaceButton.setAttribute("aria-expanded", String(!spaceCollapsed));
+    }
+    if (navSpace) navSpace.classList.toggle("collapsed", spaceCollapsed);
+
+    const items = hubItems(space);
+    const activeItem = hubActiveItem(space);
+    const subEntries = navSubEntries(space);
+    const itemMarkup = items.map((item) => {
+      const key = `${space}:${item.id}`;
+      const isActiveItem = activeSpace === space && activeItem?.id === item.id;
+      // 工作台态下自动展开当前作品节点，让高亮的功能区可见。
+      const expanded = state.expandedNav.has(key) || (workbench && isActiveItem);
+      const mark = (item.name || "?").trim().charAt(0) || "?";
+      const childMarkup = subEntries.map((entry) => {
+        const active = isActiveItem && workbench && navSectionFor(space) === entry.target;
+        return `<button class="nav-subentry ${active ? "active" : ""}" data-nav-space="${escapeHtml(space)}" data-nav-item="${escapeHtml(item.id)}" data-nav-target="${escapeHtml(entry.target)}" data-short="${escapeHtml(entry.short)}"><span>${escapeHtml(entry.label)}</span></button>`;
+      }).join("");
+      return `
+        <div class="nav-tree-item ${expanded ? "expanded" : ""} ${isActiveItem ? "active" : ""}">
+          <button class="nav-tree-row" data-nav-toggle="${space}:${escapeHtml(item.id)}" aria-expanded="${expanded}" data-short="${escapeHtml(mark)}">
+            <svg class="nav-tree-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+            <span class="nav-tree-name">${escapeHtml(item.name || "未命名")}</span>
+          </button>
+          <div class="nav-tree-children" ${expanded ? "" : "hidden"}>${childMarkup}</div>
+        </div>`;
+    }).join("");
+    // 一级按钮不再进主页，这里保留进入「主页卡片网格 / 作品总览」的入口。
+    const overviewLabel = space === "templates" ? "模板总览" : "作品总览";
+    const overviewActive = activeSpace === space && !workbench;
+    const overviewMarkup = workspaceNavItem(overviewLabel, `data-hub-home="${space}"`, overviewActive, "总");
+    const createLabel = space === "templates" ? "新建模板" : "新增";
+    container.innerHTML = `${overviewMarkup}${itemMarkup}${workspaceNavItem(createLabel, `data-hub-create="${space}"`, false, "＋")}`;
+  }
+}
+
+function navSubEntries(space) {
+  if (space === "game") {
+    return [
+      { target: "base", label: "项目与世界观", short: "设" },
+      { target: "map", label: "地图", short: "图" },
+      { target: "characters", label: "人物", short: "人" },
+      { target: "story", label: "剧情", short: "剧" }
+    ];
+  }
+  if (space === "templates") {
+    return [
+      { target: "overview", label: "模板信息", short: "信" },
+      { target: "content", label: "模板内容", short: "内" }
+    ];
+  }
+  return [
+    { target: "canvas", label: "剧情画布", short: "画" },
+    { target: "blocks", label: "剧情块库", short: "块" },
+    { target: "characters", label: "角色档案", short: "角" },
+    { target: "notes", label: "创作笔记", short: "记" },
+    { target: "ai", label: "AI 剧本优化", short: "AI" }
+  ];
+}
+
+function navSectionFor(space) {
+  if (space === "game") return state.gameSection;
+  if (space === "templates") return state.templateSection;
+  return state.section;
+}
+
+function toggleNavExpand(key) {
+  if (state.expandedNav.has(key)) {
+    state.expandedNav.delete(key);
+  } else {
+    state.expandedNav.add(key);
+  }
+  renderSidebarNavigation();
+}
+
+// 一级空间的折叠纯属左栏 UI：只改 collapsedSpaces，绝不动 workspaceMode/section/右侧内容。
+function toggleSpaceCollapse(space) {
+  if (state.collapsedSpaces.has(space)) {
+    state.collapsedSpaces.delete(space);
+  } else {
+    state.collapsedSpaces.add(space);
+  }
+  renderSidebarNavigation();
+}
+
+function enterWorkbenchSection(space, itemId, target) {
+  const item = hubItems(space).find((candidate) => candidate.id === itemId);
+  if (!item) return;
+  state.hubSpace = space;
+  state.expandedNav.add(`${space}:${item.id}`);
+  closeDrawer();
+  if (space === "game") {
+    state.activeGameProjectId = item.id;
+    openNavigationTarget("game", target);
+  } else if (space === "story") {
+    state.activeProjectId = item.id;
+    loadActiveProject();
+    openNavigationTarget(target);
+  } else {
+    state.activeTemplateId = item.id;
+    state.workspaceMode = "workbench";
+    state.section = "templates";
+    state.templateSection = target;
+    state.activeLayer = null;
+    state.characterFilter = null;
+    render();
+  }
+}
+
+function openHubHome(space) {
+  state.workspaceMode = "home";
+  state.hubSpace = space;
+  state.section = "home";
+  state.activeLayer = null;
+  state.characterFilter = null;
+  closeDrawer();
+  render();
+}
+
+function openHubDetail(space, itemId) {
+  const item = hubItems(space).find((candidate) => candidate.id === itemId);
+  if (!item) return;
+  if (space === "game") state.activeGameProjectId = item.id;
+  if (space === "story") {
+    state.activeProjectId = item.id;
+    loadActiveProject();
+  }
+  if (space === "templates") state.activeTemplateId = item.id;
+  state.workspaceMode = "detail";
+  state.hubSpace = space;
+  state.section = "detail";
+  state.activeLayer = null;
+  state.characterFilter = null;
+  closeDrawer();
+  render();
+}
+
+function openHubWorkbench() {
+  const space = state.hubSpace;
+  state.workspaceMode = "workbench";
+  state.activeLayer = null;
+  state.characterFilter = null;
+  if (space === "game") {
+    state.section = "game";
+    state.gameSection = "base";
+  } else if (space === "story") {
+    state.section = "canvas";
+    state.view = "mid";
+  } else {
+    state.section = "templates";
+    state.templateSection = "overview";
+  }
+  closeDrawer();
+  render();
+}
+
+function createWorkspaceTemplate() {
+  pushHistory();
+  const now = new Date().toISOString();
+  const template = {
+    id: createId("template"),
+    name: "未命名模板",
+    summary: "写下它适合解决的创作问题。",
+    content: "",
+    createdAt: now,
+    updatedAt: now
+  };
+  state.templates.push(template);
+  state.activeTemplateId = template.id;
+  state.hubSpace = "templates";
+  state.workspaceMode = "detail";
+  state.section = "detail";
+  render();
+  showToast("已新建模板");
+}
+
+function bindHubPageInteractions() {
+  els.stage.querySelector("[data-hub-action='back-home']")?.addEventListener("click", () => openHubHome(state.hubSpace));
+  els.stage.querySelector("[data-hub-action='enter-workbench']")?.addEventListener("click", openHubWorkbench);
+  els.stage.querySelector("[data-template-action='apply-current']")?.addEventListener("click", () => applyCurrentTemplate());
+  els.stage.querySelector("[data-hub-action='delete-project']")?.addEventListener("click", () => {
+    const isGameProject = state.hubSpace === "game";
+    const project = isGameProject ? currentGameProject() : currentProject();
+    if (project) openDeleteProjectModal(project.id, isGameProject ? "game" : "story");
+  });
+}
+
+function bindHubHomePageInteractions() {
+  els.stage.querySelectorAll("[data-hub-item]").forEach((button) => {
+    button.addEventListener("click", () => openHubDetail(button.dataset.hubItem, button.dataset.hubItemId));
+  });
+  els.stage.querySelector("[data-hub-create]")?.addEventListener("click", (event) => {
+    const space = event.currentTarget.dataset.hubCreate;
+    if (space === "game") createGameProjectAndOpen();
+    if (space === "story") openProjectModal("create");
+    if (space === "templates") createWorkspaceTemplate();
+  });
+}
+
+function bindTemplateWorkspaceInteractions() {
+  els.stage.querySelectorAll("[data-template-field]").forEach((field) => {
+    field.addEventListener("input", updateTemplateField);
+    field.addEventListener("change", updateTemplateField);
+  });
+  els.stage.querySelector("[data-template-action='apply-current']")?.addEventListener("click", () => applyCurrentTemplate());
+}
+
+function updateTemplateField(event) {
+  const template = currentTemplate();
+  if (!template) return;
+  const field = event.currentTarget;
+  const value = String(field.value || "");
+  if (field.dataset.templateField === "name") template.name = value.trim() || "未命名模板";
+  if (field.dataset.templateField === "summary") template.summary = value.trim();
+  if (field.dataset.templateField === "content") template.content = value;
+  template.updatedAt = new Date().toISOString();
+  persistState();
+  if (event.type === "change") render();
+}
+
+function syncNavigationChrome() {
+  const space = state.hubSpace;
+  const item = hubActiveItem(space);
+  if (state.workspaceMode === "home") {
+    els.breadcrumbProjectName.textContent = "创作主页";
+    els.viewTitle.textContent = hubSpaceLabel(space);
+    return;
+  }
+  if (state.workspaceMode === "detail") {
+    els.breadcrumbProjectName.textContent = hubSpaceLabel(space);
+    els.viewTitle.textContent = item?.name || "作品简介";
+    return;
+  }
+  if (space === "templates") {
+    els.breadcrumbProjectName.textContent = item?.name || "模板库";
+    els.viewTitle.textContent = state.templateSection === "content" ? "模板内容" : "模板信息";
+  }
 }
 
 function syncProjectChrome() {
@@ -3237,6 +3570,8 @@ function syncSectionChrome() {
   const hasCanvas = Boolean(currentCanvas());
   const canvas = currentCanvas();
   document.body.dataset.section = state.section;
+  document.body.dataset.workspaceMode = state.workspaceMode;
+  document.body.dataset.hubSpace = state.hubSpace;
   document.body.dataset.workspaceKind = templateSpace ? "templates" : gameSpace ? "game" : "story";
   document.body.dataset.emptyWorkspace = templateSpace
     ? "false"
@@ -3245,22 +3580,6 @@ function syncSectionChrome() {
       : hasProject ? "false" : "true";
   document.body.dataset.emptyCanvas = hasProject && !hasCanvas ? "true" : "false";
   document.body.dataset.canvasType = canvas?.type || "none";
-  document.querySelectorAll("[data-nav]").forEach((button) => {
-    const isGameButton = button.dataset.nav === "game";
-    const isTemplateButton = button.dataset.nav === "templates";
-    button.classList.toggle("active", isGameButton ? gameSpace : button.dataset.nav === state.section);
-    button.disabled = isGameButton || isTemplateButton ? false : !hasProject;
-  });
-  document.querySelectorAll("[data-space-nav]").forEach((button) => {
-    button.classList.toggle(
-      "active",
-      !templateSpace && button.dataset.spaceNav === (gameSpace ? "game" : "story")
-    );
-  });
-  document.querySelectorAll("[data-game-section]").forEach((button) => {
-    button.classList.toggle("active", gameSpace && button.dataset.gameSection === normalizeGameSection());
-    button.disabled = false;
-  });
   document.querySelectorAll(".canvas-only:not(#activeFilter)").forEach((element) => {
     element.hidden = !hasCanvas || state.section !== "canvas";
   });
@@ -3272,7 +3591,12 @@ function syncSectionChrome() {
   });
   els.activeFilter.hidden = !hasCanvas || canvas.type !== "linear" || state.section !== "canvas" || !state.characterFilter;
   els.sectionToolbar.hidden =
-    !hasProject || state.section === "canvas" || state.section === "ai" || gameSpace || templateSpace;
+    state.workspaceMode !== "workbench" ||
+    !hasProject ||
+    state.section === "canvas" ||
+    state.section === "ai" ||
+    gameSpace ||
+    templateSpace;
   const supportsBulkSelection = state.section === "blocks" || state.section === "characters";
   const sectionItemCount =
     state.section === "blocks"
@@ -3319,10 +3643,31 @@ function syncSectionChrome() {
 }
 
 function render() {
+  ensureActiveSelections();
   persistState();
   syncProjectChrome();
   syncCanvasChrome();
   syncSectionChrome();
+  syncNavigationChrome();
+  renderSidebarNavigation();
+  if (state.workspaceMode === "home") {
+    els.stage.style.transform = "none";
+    renderHubHomePage();
+    renderMinimap();
+    renderCompletion();
+    syncLayerUI();
+    els.analysisPanel.hidden = true;
+    return;
+  }
+  if (state.workspaceMode === "detail") {
+    els.stage.style.transform = "none";
+    renderHubDetailPage();
+    renderMinimap();
+    renderCompletion();
+    syncLayerUI();
+    els.analysisPanel.hidden = true;
+    return;
+  }
   if (state.section === "game") {
     els.viewTitle.textContent = gameSectionLabels[normalizeGameSection()];
     els.stage.style.transform = "none";
@@ -3334,9 +3679,9 @@ function render() {
     return;
   }
   if (state.section === "templates") {
-    els.viewTitle.textContent = "模板库";
+    els.viewTitle.textContent = state.templateSection === "content" ? "模板内容" : "模板信息";
     els.stage.style.transform = "none";
-    renderTemplateLibraryPage();
+    renderTemplateWorkspacePage();
     renderMinimap();
     renderCompletion();
     syncLayerUI();
@@ -3675,11 +4020,45 @@ async function applyWesternHistoryReference() {
   state.activeGameMapPointId = null;
 
   touchGameProject(project);
+  state.hubSpace = "game";
+  state.workspaceMode = "workbench";
   state.section = "game";
   state.gameSection = "map";
   closeDrawer();
   render();
   showToast("已填入欧美历史参考与世界地图草图");
+}
+
+async function applyCurrentTemplate() {
+  const template = currentTemplate();
+  if (!template) return;
+  if (template.preset === "western-history") {
+    await applyWesternHistoryReference();
+    return;
+  }
+  if (blockAiTaskAction()) return;
+  if (!(await createRecoverySnapshot("game-template-reference"))) return;
+  pushHistory();
+  let project = currentGameProject();
+  if (!project) {
+    project = createGameProject("模板资料样稿", `基于“${template.name}”建立的游戏文案。`);
+    state.gameProjects.push(project);
+    state.activeGameProjectId = project.id;
+  }
+  ensureGameProjectScaffold(project);
+  project.game.world.overview = upsertReferenceSection(
+    project.game.world.overview,
+    `【模板：${template.name}】`,
+    template.content || template.summary || "（此模板尚未填写内容）"
+  );
+  touchGameProject(project);
+  state.hubSpace = "game";
+  state.workspaceMode = "workbench";
+  state.section = "game";
+  state.gameSection = "base";
+  closeDrawer();
+  render();
+  showToast(`已将“${template.name}”应用到游戏世界观`);
 }
 
 function createGameProjectAndOpen() {
@@ -3688,8 +4067,9 @@ function createGameProjectAndOpen() {
   state.gameProjects.push(project);
   state.activeGameProjectId = project.id;
   state.activeGameMapPointId = null;
-  state.section = "game";
-  state.gameSection = "base";
+  state.hubSpace = "game";
+  state.workspaceMode = "detail";
+  state.section = "detail";
   closeDrawer();
   render();
   showToast("已创建游戏文案工作区");
@@ -3728,7 +4108,6 @@ function renderGamePage() {
     .filter(Boolean);
   const sectionMarkup = {
     base: renderGameProjectBaseSection(project),
-    world: renderGameWorldSection(project),
     map: renderGameMapSection(project, activeMap),
     characters: renderGameCharactersSection(project),
     story: renderGameStorySection(project, activeCanvas, orderedBlocks)
@@ -3771,99 +4150,200 @@ function renderGamePage() {
   bindGamePageInteractions();
 }
 
-function renderTemplateLibraryPage() {
-  const targetProject = currentGameProject();
+function hubSpaceLabel(space) {
+  return { game: "游戏文案画布", story: "戏剧创作画布", templates: "模板库" }[space] || "创作空间";
+}
+
+function hubItems(space) {
+  if (space === "game") return state.gameProjects;
+  if (space === "story") return state.projects;
+  return state.templates;
+}
+
+function hubItemStats(space, item) {
+  if (space === "templates") return item.preset ? "内置资料模板" : "自定义模板";
+  const canvasCount = item.canvases?.length || 0;
+  const blockCount = item.storyBlocks?.length || 0;
+  return `${canvasCount} ${space === "game" ? "个剧情画板" : "张画布"} · ${blockCount} ${space === "game" ? "条剧情" : "个剧情块"}`;
+}
+
+function hubActiveItem(space) {
+  if (space === "game") return currentGameProject();
+  if (space === "story") return currentProject();
+  return currentTemplate();
+}
+
+function renderHubHomePage() {
+  const space = state.hubSpace;
+  const label = hubSpaceLabel(space);
+  const items = hubItems(space);
+  const isTemplate = space === "templates";
   els.stage.innerHTML = `
-    <div class="section-page template-library-page">
-      <header class="section-page-header">
+    <div class="section-page hub-home-page">
+      <header class="section-page-header hub-home-header">
         <div>
-          <span class="eyebrow">TEMPLATE LIBRARY</span>
-          <h1>模板库</h1>
-          <p>把常用资料模板导入到当前游戏文案；没有游戏文案时会自动建立一个样稿。</p>
+          <span class="eyebrow">${isTemplate ? "TEMPLATE LIBRARY" : space === "game" ? "GAME CONTENT" : "NARRATIVE CANVAS"}</span>
+          <h1>${escapeHtml(label)}</h1>
+          <p>${isTemplate ? "把可复用的资料沉淀为模板；点击模板先查看简介，再进入工作台编辑内容或应用到游戏文案。" : "从作品首页开始了解创作目标与进度，再进入对应工作台继续编辑。"}</p>
         </div>
-        <div class="section-stats">
-          <div><strong>1</strong><span>资料模板</span></div>
-          <div><strong>${escapeHtml(String(currentGameProject()?.game.world.maps.length || 0))}</strong><span>当前地图</span></div>
-        </div>
+        <button class="primary-button" data-hub-create="${space}">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          ${isTemplate ? "新建模板" : space === "game" ? "新建游戏文案" : "新建戏剧作品"}
+        </button>
       </header>
-      <div class="template-library-grid">
-        <article class="template-library-card">
-          <div class="template-library-card-media" aria-hidden="true">
-            <svg viewBox="0 0 160 96">
-              <path d="M18 52c12-24 33-32 57-25 13 4 24 13 38 10 10-2 19-8 31-5" />
-              <path d="M28 67c18-7 37-8 57-2 23 7 39 1 52-14" />
-              <circle cx="42" cy="44" r="5" />
-              <circle cx="82" cy="30" r="5" />
-              <circle cx="117" cy="58" r="5" />
-            </svg>
-          </div>
-          <div>
-            <span class="eyebrow">WORLD HISTORY</span>
-            <h2>欧美历史参考</h2>
-            <p>导入高层世界史概述、历史时代条目，以及 6 张可切换的欧洲与美洲时间切片地图。</p>
-          </div>
-          <dl>
-            <div><dt>目标</dt><dd>${escapeHtml(targetProject?.name || "自动创建游戏文案样稿")}</dd></div>
-            <div><dt>范围</dt><dd>印欧扩散、罗马、民族迁徙、前哥伦布美洲、大航海与殖民边疆</dd></div>
-          </dl>
-          <button class="primary-button" data-template-action="apply-western-history-reference">
-            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-            导入到游戏文案
+      <div class="hub-card-grid">
+        ${items.length ? items.map((item) => `
+          <button class="hub-card" data-hub-item="${space}" data-hub-item-id="${escapeHtml(item.id)}">
+            <span class="hub-card-mark">${escapeHtml((item.name || "?").trim().charAt(0) || "?")}</span>
+            <span class="hub-card-copy">
+              <strong>${escapeHtml(item.name || "未命名")}</strong>
+              <small>${escapeHtml(hubItemStats(space, item))}</small>
+              <em>${escapeHtml(item.summary || item.logline || "尚未填写一句话简介")}</em>
+            </span>
+            <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
           </button>
-        </article>
+        `).join("") : `
+          <div class="hub-empty-card">
+            <span>＋</span><strong>这里还没有${isTemplate ? "模板" : "作品"}</strong>
+            <small>从右上角创建第一份${isTemplate ? "可复用资料" : "创作内容"}。</small>
+          </div>
+        `}
       </div>
     </div>
   `;
-  bindTemplateLibraryInteractions();
+  bindHubHomePageInteractions();
 }
 
-function bindTemplateLibraryInteractions() {
-  els.stage
-    .querySelector("[data-template-action='apply-western-history-reference']")
-    ?.addEventListener("click", applyWesternHistoryReference);
+function renderHubDetailPage() {
+  const space = state.hubSpace;
+  const item = hubActiveItem(space);
+  if (!item) {
+    state.workspaceMode = "home";
+    state.section = "home";
+    renderHubHomePage();
+    return;
+  }
+  const isTemplate = space === "templates";
+  const stats = isTemplate
+    ? [{ value: item.preset ? "内置" : "自定义", label: "模板类型" }, { value: item.content?.trim() ? "已填写" : "待完善", label: "资料内容" }]
+    : space === "game"
+      ? [
+          { value: item.game?.world?.maps?.length || 0, label: "地图" },
+          { value: item.characters?.length || 0, label: "人物" },
+          { value: item.storyBlocks?.length || 0, label: "剧情条目" }
+        ]
+      : [
+          { value: item.canvases?.length || 0, label: "画布" },
+          { value: item.storyBlocks?.length || 0, label: "剧情块" },
+          { value: item.characters?.length || 0, label: "角色" }
+        ];
+  const intro = isTemplate
+    ? item.summary || "这是一份待完善的可复用资料模板。"
+    : item.logline || "还没有一句话简介；进入工作台后可随时补充。";
+  els.stage.innerHTML = `
+    <div class="section-page hub-detail-page">
+      <button class="hub-back-link" data-hub-action="back-home">
+        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>返回${escapeHtml(hubSpaceLabel(space))}
+      </button>
+      <article class="hub-detail-hero">
+        <span class="eyebrow">${isTemplate ? "TEMPLATE OVERVIEW" : space === "game" ? "GAME PROJECT" : "STORY PROJECT"}</span>
+        <h1>${escapeHtml(item.name || "未命名")}</h1>
+        <p class="hub-detail-intro">${escapeHtml(isTemplate ? item.content || "模板内容尚未填写。" : intro)}</p>
+        <div class="hub-detail-stats">
+          ${stats.map((stat) => `<div><strong>${escapeHtml(String(stat.value))}</strong><span>${escapeHtml(stat.label)}</span></div>`).join("")}
+        </div>
+        <div class="hub-detail-actions">
+          <button class="primary-button" data-hub-action="enter-workbench">
+            进入工作台 <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          ${isTemplate ? `<button class="secondary-button" data-template-action="apply-current">应用到游戏文案</button>` : ""}
+          ${isTemplate ? "" : `<button class="danger-button hub-delete-button" data-hub-action="delete-project">删除${space === "game" ? "游戏文案" : "作品"}</button>`}
+        </div>
+      </article>
+    </div>
+  `;
+  bindHubPageInteractions();
+}
+
+function renderTemplateWorkspacePage() {
+  const template = currentTemplate();
+  if (!template) {
+    state.workspaceMode = "home";
+    state.section = "home";
+    state.hubSpace = "templates";
+    renderHubHomePage();
+    return;
+  }
+  const contentSection = state.templateSection === "content";
+  els.stage.innerHTML = `
+    <div class="section-page template-workspace-page">
+      <header class="section-page-header">
+        <div>
+          <span class="eyebrow">TEMPLATE WORKBENCH</span>
+          <h1>${escapeHtml(template.name || "未命名模板")}</h1>
+          <p>${escapeHtml(template.summary || "在这里沉淀可复用资料，并随时更新模板说明。")}</p>
+        </div>
+        <button class="secondary-button" data-template-action="apply-current">应用到游戏文案</button>
+      </header>
+      <section class="game-panel template-editor-panel">
+        <header><div><span class="eyebrow">${contentSection ? "CONTENT" : "OVERVIEW"}</span><h2>${contentSection ? "模板内容" : "模板信息"}</h2></div></header>
+        ${contentSection ? `
+          <label class="game-field"><span>可复用资料</span><textarea data-template-field="content" rows="15" placeholder="写下世界观、规则、提示词或创作流程。">${escapeHtml(template.content || "")}</textarea></label>
+        ` : `
+          <div class="game-form-grid two">
+            <label class="game-field"><span>模板名称</span><input data-template-field="name" value="${escapeHtml(template.name || "")}" /></label>
+            <label class="game-field"><span>一句话说明</span><input data-template-field="summary" value="${escapeHtml(template.summary || "")}" /></label>
+          </div>
+          <p class="template-editor-note">模板会保存于当前浏览器；“应用到游戏文案”会将资料写入当前游戏项目的世界观概述。</p>
+        `}
+      </section>
+    </div>
+  `;
+  bindTemplateWorkspaceInteractions();
 }
 
 function renderGameProjectBaseSection(project) {
   return `
-    <section class="game-panel">
+    <section class="game-panel game-foundation-panel">
       <header>
         <div>
-          <span class="eyebrow">PROJECT</span>
-          <h2>项目基底</h2>
+          <span class="eyebrow">PROJECT FOUNDATION</span>
+          <h2>项目与世界观</h2>
         </div>
       </header>
-      <div class="game-form-grid two">
-        <label class="game-field">
-          <span>名称</span>
-          <input data-game-field="project-name" value="${escapeHtml(project.name || "")}" />
-        </label>
-        <label class="game-field">
-          <span>一句话概念</span>
-          <input data-game-field="project-logline" value="${escapeHtml(project.logline || "")}" />
-        </label>
-      </div>
-    </section>
-  `;
-}
-
-function renderGameWorldSection(project) {
-  return `
-    <section class="game-panel">
-      <header>
-        <div>
-          <span class="eyebrow">WORLD</span>
-          <h2>世界观</h2>
-        </div>
-      </header>
-      <div class="game-form-grid two">
-        <label class="game-field">
-          <span>世界观概述</span>
-          <textarea data-game-field="world-overview" rows="9">${escapeHtml(project.game.world.overview || "")}</textarea>
-        </label>
-        <label class="game-field">
-          <span>世界历史概述</span>
-          <textarea data-game-field="history-summary" rows="9">${escapeHtml(project.game.world.history.summary || "")}</textarea>
-        </label>
+      <div class="game-foundation-grid">
+        <section class="game-subpanel">
+          <div class="game-subpanel-heading">
+            <span class="eyebrow">PROJECT</span>
+            <h3>项目基底</h3>
+          </div>
+          <div class="game-form-grid two">
+            <label class="game-field">
+              <span>名称</span>
+              <input data-game-field="project-name" value="${escapeHtml(project.name || "")}" />
+            </label>
+            <label class="game-field">
+              <span>一句话概念</span>
+              <input data-game-field="project-logline" value="${escapeHtml(project.logline || "")}" />
+            </label>
+          </div>
+        </section>
+        <section class="game-subpanel game-world-subpanel">
+          <div class="game-subpanel-heading">
+            <span class="eyebrow">WORLD</span>
+            <h3>世界观</h3>
+          </div>
+          <div class="game-form-grid two">
+            <label class="game-field">
+              <span>世界观概述</span>
+              <textarea data-game-field="world-overview" rows="9">${escapeHtml(project.game.world.overview || "")}</textarea>
+            </label>
+            <label class="game-field">
+              <span>世界历史概述</span>
+              <textarea data-game-field="history-summary" rows="9">${escapeHtml(project.game.world.history.summary || "")}</textarea>
+            </label>
+          </div>
+        </section>
       </div>
     </section>
   `;
@@ -4311,9 +4791,7 @@ function updateGameField(event) {
     return;
   }
   if (field.dataset.gameField === "active-storyboard") {
-    project.activeCanvasId = value;
-    touchGameProject(project);
-    render();
+    switchGameStoryboard(value);
     return;
   }
   const map = currentGameMap(project);
@@ -4416,6 +4894,8 @@ function deleteGameMapPoint(pointId) {
   const project = currentGameProject();
   const map = currentGameMap(project);
   if (!project || !map || !pointId) return;
+  const point = map.points.find((item) => item.id === pointId);
+  if (!window.confirm(`确认删除地图点《${point?.name || "未命名地图点"}》？删除后可用撤销 (Ctrl+Z) 恢复。`)) return;
   pushHistory();
   map.points = map.points.filter((point) => point.id !== pointId);
   if (state.activeGameMapPointId === pointId) {
@@ -4454,6 +4934,8 @@ function addGameCharacter() {
 function deleteGameCharacter(characterId) {
   const project = currentGameProject();
   if (!project || !characterId) return;
+  const character = project.characters.find((item) => item.id === characterId);
+  if (!window.confirm(`确认删除人物《${character?.name || "未命名人物"}》？相关剧情与地图点的关联会一并移除，可用撤销 (Ctrl+Z) 恢复。`)) return;
   pushHistory();
   project.characters = project.characters.filter((character) => character.id !== characterId);
   project.storyBlocks.forEach((block) => {
@@ -4467,6 +4949,22 @@ function deleteGameCharacter(characterId) {
   touchGameProject(project);
   render();
   showToast("人物已删除");
+}
+
+// 与戏剧侧 switchCanvas 行为对齐：切换前先持久化、清空选中、关闭抽屉并提示。
+function switchGameStoryboard(canvasId) {
+  const project = currentGameProject();
+  if (!project) return;
+  if (canvasId === project.activeCanvasId) return;
+  const canvas = project.canvases.find((item) => item.id === canvasId);
+  if (!canvas) return;
+  persistState();
+  project.activeCanvasId = canvas.id;
+  state.activeGameMapPointId = null;
+  closeDrawer();
+  touchGameProject(project);
+  render();
+  showToast(`已切换到剧情画板《${canvas.name || "未命名画板"}》`);
 }
 
 function addGameStoryboard() {
@@ -4523,6 +5021,8 @@ function addGameStoryBlock() {
 function deleteGameStoryBlock(blockId) {
   const project = currentGameProject();
   if (!project || !blockId) return;
+  const block = project.storyBlocks.find((item) => item.id === blockId);
+  if (!window.confirm(`确认删除剧情条目《${block?.title || "未命名剧情"}》？删除后可用撤销 (Ctrl+Z) 恢复。`)) return;
   pushHistory();
   project.storyBlocks = project.storyBlocks.filter((block) => block.id !== blockId);
   project.canvases.forEach((canvas) => {
@@ -4803,8 +5303,7 @@ function renderCharactersPage() {
   });
   els.stage.querySelectorAll("[data-character-lane]").forEach((button) => {
     button.addEventListener("click", () => {
-      state.section = "canvas";
-      state.view = "mid";
+      enterWorkbench("story", "canvas", { skipRender: true });
       state.activeLayer = "character";
       setCharacterFilter(button.dataset.characterLane);
     });
@@ -5540,11 +6039,9 @@ function viewAiTaskResult() {
   state.activeProjectId = project.id;
   project.activeCanvasId = canvas.id;
   loadActiveProject();
-  state.section = "canvas";
-  state.view = "mid";
   closeDrawer();
   closeAiTask();
-  render();
+  enterWorkbench("story", "canvas");
 }
 
 async function runAiOptimization() {
@@ -5632,12 +6129,17 @@ async function runAiOptimization() {
       resultCanvas?.id || resultProject?.activeCanvasId || ""
     );
     if (!keepEditingContext) {
-      state.section = "canvas";
-      state.view = "mid";
+      if (resultProject) {
+        state.activeProjectId = resultProject.id;
+        if (resultCanvas) resultProject.activeCanvasId = resultCanvas.id;
+        loadActiveProject();
+      }
       closeDrawer();
+      enterWorkbench("story", "canvas");
+    } else {
+      render();
+      showToast("AI 优化已完成，可从右下角任务条查看");
     }
-    render();
-    if (keepEditingContext) showToast("AI 优化已完成，可从右下角任务条查看");
   } catch (error) {
     state.aiStatus = "error";
     state.aiStatusMessage = error?.message || "AI 优化失败";
@@ -6367,7 +6869,18 @@ function renderMicroCard(block, index) {
   `;
 }
 
+function isStoryCanvasWorkbench() {
+  return (
+    state.workspaceMode === "workbench" && state.hubSpace === "story" && Boolean(currentCanvas())
+  );
+}
+
 function renderMinimap() {
+  // 迷你结构基于 story 画布的 state.acts；非 story 画布工作台时清空，避免渲染上一画布的残留结构。
+  if (!(isStoryCanvasWorkbench() && state.section === "canvas")) {
+    els.minimapContent.innerHTML = "";
+    return;
+  }
   els.minimapContent.innerHTML = state.acts
     .map((act, index) => {
       const count = Math.max(2, Math.min(act.capacity, 10));
@@ -6384,6 +6897,12 @@ function renderCompletion() {
     const percent = capacity ? Math.min(100, Math.round((itemCount / capacity) * 100)) : 0;
     els.completionText.textContent = `${percent}%`;
     els.completionBar.style.width = `${percent}%`;
+    return;
+  }
+  // 故事完成度只对 story 画布工作台有意义；主页/详情/模板态归零，避免显示上一画布的陈旧进度。
+  if (!isStoryCanvasWorkbench()) {
+    els.completionText.textContent = "0%";
+    els.completionBar.style.width = "0%";
     return;
   }
   const capacity = state.acts.reduce((sum, act) => sum + act.capacity, 0);
@@ -6982,18 +7501,10 @@ async function deleteProject() {
     type: isGameProject ? "delete-game-project" : "delete-project",
     projectId: deletedProject.id
   });
-  if (isGameProject) {
-    state.section = "game";
-    state.gameSection = "base";
-  } else {
-    state.section = "canvas";
-    state.view = "mid";
-  }
-  state.activeLayer = null;
-  state.characterFilter = null;
-  closeDrawer();
   closeDeleteProjectModal();
-  render();
+  // 删除后回到对应空间的创作主页，保证 workspaceMode/section/hubSpace 三态一致，
+  // 避免从详情页删除后停留在已失效项目的详情/工作台导致界面错乱。
+  openHubHome(isGameProject ? "game" : "story");
   if (isGameProject) {
     showToast(
       state.gameProjects.length
@@ -7046,8 +7557,9 @@ function saveProject() {
   state.projects.push(project);
   state.activeProjectId = project.id;
   loadActiveProject();
-  state.section = "canvas";
-  state.view = "mid";
+  state.hubSpace = "story";
+  state.workspaceMode = "detail";
+  state.section = "detail";
   closeProjectModal();
   render();
   showToast(`已创建《${name}》`);
@@ -7061,8 +7573,9 @@ function switchProject(projectId) {
   persistState();
   state.activeProjectId = projectId;
   loadActiveProject();
-  state.section = "canvas";
-  state.view = "mid";
+  state.hubSpace = "story";
+  state.workspaceMode = "detail";
+  state.section = "detail";
   state.activeLayer = null;
   state.characterFilter = null;
   els.projectMenu.hidden = true;
@@ -7079,8 +7592,9 @@ function switchGameProject(projectId) {
   }
   persistState();
   state.activeGameProjectId = projectId;
-  state.section = "game";
-  normalizeGameSection();
+  state.hubSpace = "game";
+  state.workspaceMode = "detail";
+  state.section = "detail";
   state.activeLayer = null;
   state.characterFilter = null;
   state.activeGameMapPointId = null;
@@ -7179,23 +7693,41 @@ async function importWorkspaceBackup(file) {
     return;
   }
 
+  const importPlan = window.actCanvasRuntime.mergeIncrementally(
+    currentWorkspaceDocument(),
+    imported
+  );
+  const storyProjectCount = importPlan.added.storyProjects;
+  const gameProjectCount = importPlan.added.gameProjects;
+  const templateCount = importPlan.added.templates;
+  const skippedCount =
+    importPlan.skipped.storyProjects + importPlan.skipped.gameProjects + importPlan.skipped.templates;
+  const projectCount = storyProjectCount + gameProjectCount;
+  if (projectCount + templateCount === 0) {
+    showToast("没有可新增的数据；同 ID 的项目和模板已保留原样");
+    return;
+  }
+  const importBreakdown = [
+    `${storyProjectCount} 个戏剧作品`,
+    `${gameProjectCount} 个游戏文案`,
+    `${templateCount} 个模板`
+  ].join(" · ");
+  const skippedHint = skippedCount ? `；另有 ${skippedCount} 项同 ID 数据将跳过，不会覆盖现有内容` : "";
   const confirmed = window.confirm(
-    `确认导入 ${imported.projects.length} 个作品？当前工作区会先创建恢复快照。`
+    `确认新增 ${projectCount} 个项目（${importBreakdown}）？当前工作区会先创建恢复快照${skippedHint}。`
   );
   if (!confirmed) return;
   if (!(await createRecoverySnapshot("import-workspace"))) return;
   pushHistory();
-  state.projects = imported.projects;
-  state.activeProjectId = imported.activeProjectId;
-  state.gameProjects = imported.gameProjects || [];
-  state.activeGameProjectId = imported.activeGameProjectId || state.gameProjects[0]?.id || null;
+  applyWorkspaceDocument(importPlan.document);
   state.activeLayer = null;
   state.characterFilter = null;
-  state.section = "canvas";
+  state.workspaceMode = "home";
+  state.hubSpace = gameProjectCount ? "game" : storyProjectCount ? "story" : "templates";
+  state.section = "home";
   state.view = "mid";
-  loadActiveProject();
   render();
-  showToast(`已导入 ${imported.projects.length} 个作品`);
+  showToast(`已新增 ${projectCount} 个项目${templateCount ? `和 ${templateCount} 个模板` : ""}`);
 }
 
 function bindActEditButtons() {
@@ -7874,43 +8406,80 @@ function redo() {
   showToast("已重做上一步");
 }
 
+// 统一的工作台入口：同步 workspaceMode / hubSpace / section（三态一致），
+// 避免散落各处只设 section 导致侧栏整段消失或进不去画布。
+function enterWorkbench(space, target, options = {}) {
+  state.workspaceMode = "workbench";
+  state.hubSpace = space === "game" || space === "templates" ? space : "story";
+  if (space === "game") {
+    state.section = "game";
+    state.gameSection = target || normalizeGameSection();
+  } else if (space === "templates") {
+    state.section = "templates";
+    state.templateSection = target || "overview";
+  } else {
+    state.section = target || "canvas";
+    if (state.section === "canvas") state.view = options.view || "mid";
+  }
+  if (!options.keepLayer) {
+    state.activeLayer = null;
+    state.characterFilter = null;
+  }
+  if (!options.skipRender) render();
+}
+
 function openNavigationTarget(section, gameSection = null) {
   if (state.bulkSelectionSection !== section) {
     state.bulkSelectionSection = null;
     state.selectedBlockIds = [];
     state.selectedCharacterIds = [];
   }
-  state.section = section;
-  if (section === "game") {
-    state.gameSection = gameSection || normalizeGameSection();
-  } else {
-    if (section === "canvas") state.view = "mid";
-  }
-  state.activeLayer = null;
-  state.characterFilter = null;
   els.activeFilter.hidden = true;
   els.projectMenu.hidden = true;
   els.workspaceMenu.hidden = true;
   els.viewport.scrollTo({ left: 0, top: 0 });
-  render();
+  if (section === "game") enterWorkbench("game", gameSection);
+  else if (section === "templates") enterWorkbench("templates", state.templateSection);
+  else enterWorkbench("story", section);
 }
 
 document.querySelector(".main-nav").addEventListener("click", (event) => {
-  const gameSectionButton = event.target.closest("[data-game-section]");
-  if (gameSectionButton) {
-    openNavigationTarget("game", gameSectionButton.dataset.gameSection);
+  // 功能区叶子：进入对应作品的工作台功能区，切换右侧内容并高亮（唯一改右侧内容的入口）。
+  const subEntryButton = event.target.closest("[data-nav-target]");
+  if (subEntryButton) {
+    // 拆成独立 data-* 属性，避免项目 ID 含 ":" 时 split 错位。
+    enterWorkbenchSection(
+      subEntryButton.dataset.navSpace,
+      subEntryButton.dataset.navItem,
+      subEntryButton.dataset.navTarget
+    );
     return;
   }
-
-  const navButton = event.target.closest("[data-nav]");
-  if (navButton) {
-    openNavigationTarget(navButton.dataset.nav);
+  // 作品节点：仅展开/折叠其功能区子项，不改右侧内容。
+  const toggleButton = event.target.closest("[data-nav-toggle]");
+  if (toggleButton) {
+    toggleNavExpand(toggleButton.dataset.navToggle);
     return;
   }
-
-  const spaceButton = event.target.closest("[data-space-nav]");
+  const createButton = event.target.closest("[data-hub-create]");
+  if (createButton) {
+    const space = createButton.dataset.hubCreate;
+    if (space === "game") createGameProjectAndOpen();
+    if (space === "story") openProjectModal("create");
+    if (space === "templates") createWorkspaceTemplate();
+    return;
+  }
+  // 「作品总览 / 主页」入口：回到该空间的主页卡片网格（再点卡片可进作品详情）。
+  const homeButton = event.target.closest("[data-hub-home]");
+  if (homeButton) {
+    openHubHome(homeButton.dataset.hubHome);
+    return;
+  }
+  // 一级空间按钮：只切换该空间在左栏的折叠/展开，绝不改右侧内容。
+  // 用 .main-nav 内的 button 收窄，避免与 body[data-hub-space] 歧义。
+  const spaceButton = event.target.closest("button[data-hub-space]");
   if (spaceButton) {
-    openNavigationTarget(spaceButton.dataset.spaceNav === "game" ? "game" : "canvas");
+    toggleSpaceCollapse(spaceButton.dataset.hubSpace);
   }
 });
 
@@ -7923,9 +8492,8 @@ document.querySelector("#projectSwitcher").addEventListener("click", (event) => 
 els.projectInfoButton.addEventListener("click", () => {
   if (isGameWorkspaceActive()) {
     if (!currentGameProject()) return;
-    state.gameSection = "base";
     els.projectMenu.hidden = true;
-    render();
+    enterWorkbench("game", "base");
     return;
   }
   openProjectModal("edit");
@@ -7959,10 +8527,8 @@ document.querySelectorAll("[data-workspace-action]").forEach((button) => {
     const action = button.dataset.workspaceAction;
     if (action === "project-settings") {
       if (isGameWorkspaceActive()) {
-        state.section = "game";
-        state.gameSection = "base";
         els.workspaceMenu.hidden = true;
-        render();
+        enterWorkbench("game", "base");
       } else {
         openProjectModal("edit");
       }
@@ -8122,14 +8688,14 @@ document.querySelectorAll(".layer-item").forEach((item) => {
     } else {
       state.activeLayer = layer;
       if (layer === "character") {
-        state.view = "mid";
         if (!state.characters.length) {
           state.activeLayer = null;
-          state.section = "characters";
-          render();
+          enterWorkbench("story", "characters");
           showToast("请先创建角色，再查看角色动线");
           return;
         }
+        enterWorkbench("story", "canvas", { skipRender: true });
+        state.activeLayer = "character";
         setCharacterFilter(state.characters[0].id);
         return;
       }
@@ -8272,6 +8838,12 @@ window.addEventListener("keydown", (event) => {
     "input, textarea, select, [contenteditable='true']"
   );
   if (event.key === "Escape") {
+    // 优先级链：模态 → 抽屉 → 菜单。
+    // 按 docs/architecture.md「编辑区域关闭规则」，模态与详情抽屉是受保护编辑区，
+    // 不能被 Escape 关闭；此时拦截 Escape，不再继续关闭背后的菜单。
+    const modalOpen = Boolean(document.querySelector(".modal-backdrop:not([hidden])"));
+    const drawerOpen = els.detailDrawer.classList.contains("open");
+    if (modalOpen || drawerOpen) return;
     els.projectMenu.hidden = true;
     els.canvasMenu.hidden = true;
     els.workspaceMenu.hidden = true;
@@ -8292,18 +8864,6 @@ window.addEventListener("keydown", (event) => {
   ) {
     event.preventDefault();
     redo();
-  }
-  if (event.key === "1" && !isFormEditing) {
-    event.preventDefault();
-    openNavigationTarget("game");
-  }
-  if (event.key === "2" && !isFormEditing) {
-    event.preventDefault();
-    openNavigationTarget("canvas");
-  }
-  if (event.key === "3" && !isFormEditing) {
-    event.preventDefault();
-    openNavigationTarget("templates");
   }
 });
 

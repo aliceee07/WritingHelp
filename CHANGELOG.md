@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- 调整作品信息层级与可读性：作品详情将简介移至标题下方，不再另起低信息量面板；游戏文案将「项目基底」与「世界观」合为同一编辑页；作品详情增加明确的删除入口，项目选择菜单中的删除图标不再仅在悬停时出现。以 Obsidian 的正文与表单可读性为基准，提升作品总览、表单标签、输入框、按钮及删除确认信息的默认字号。
+- 左侧导航改造为「常驻的多层级树」，把侧边栏导航与右侧内容切换解耦：所有模式（主页/详情/工作台）下侧栏都渲染同一棵树（空间→作品→功能区），工作台态自动展开当前作品节点并高亮当前功能区；一级空间按钮（`data-hub-space`）改为只折叠/展开本空间子树（会话级 `state.collapsedSpaces`，默认展开），不再切换右侧内容；新增「作品总览/主页」入口（`data-hub-home`）保留主页卡片网格与作品详情的可达性，树底部保留「新增」；移除工作台扁平侧栏分支及 `data-workbench-nav`/`data-game-section`/`data-nav-back` 与「返回作品列表」末位项；同步更新 `act-structure`/`storage-recovery`/`ai-optimization`/`game-content` 及手动 AI 脚本的导航选择器，并更新 `docs/ui-design-guidelines.md`。
+- 修复一批导航与一致性问题：抽出统一的 `enterWorkbench` 工作台入口，让 AI 结果跳转、删除作品、角色动线/图层引导等各入口都同步 `workspaceMode/section/hubSpace` 三态，消除侧栏空白或进不去画布；侧栏子项导航改用独立 `data-nav-space/-item/-target` 属性避免含 `:` 的外部 ID 解析错位，并修正主页/详情态子项永不高亮的一行 bug；去掉 `currentProject()/currentGameProject()` 的静默 `[0]` 回退，改为渲染时显式纠正并写回活动 ID；游戏剧情画板切换对齐戏剧 `switchCanvas`；游戏地图点/人物/剧情删除补加确认；`Escape` 改为「模态→抽屉→菜单」优先级链（模态与抽屉按架构规则仍不被 Escape 关闭）；非 story 画布工作台归零完成度与迷你结构，初始空间按现有项目类型推断；清理死代码（`renderTemplateLibraryPage`、失效的 `[data-nav]/[data-space-nav]/[data-hub-item]` 处理）；正文性卡片文本提升到 ≥12px，并把最常重复的底色提取为 `--surface/--paper/--surface-2` 变量；`.gitignore` 忽略 `.obsidian/`，更新手动 AI 脚本的导航选择器。
+- 清理并重组文档：删除架构优化计划与游戏文案计划中的重复分阶段清单与 schema 草案；修正 schema v8、导航 `data-*` 属性与游戏能力实施状态；在 `ui-design-guidelines.md` 补充导航 DOM 约定；更新文档地图、`README.md` 与 `AGENTS.md` 入口链接。
+- 修复与当前 UI 脱节的端到端测试：`act-structure` 与 `storage-recovery` 在 `page.reload()`/`goto` 后补加应用就绪等待再导航；项目信息编辑改走 `#workspaceButton → 项目设置` 入口；JSON 备份恢复用例适配增量合并导入。typecheck、单元测试（41）与 e2e（28）现已全部通过。
+- 统一字体体系：本地打包 Inter 与 JetBrains Mono（离线可用），新增 `--font-interface/--font-text/--font-display/--font-monospace` 变量，收敛全部硬编码字体；画板节点标题改用 Inter、正文字号提升到 12px 以上，参考 Obsidian 提升可读性。
+- 修复作品详情页一句话简介重复：hero 区只保留作品名与统计，简介统一在「作品简介」面板展示一次。
+- 工作台侧边栏「返回作品列表 / 返回模板库」从子项首位移到末位并做视觉弱化，降低与上一级按钮相邻的误点。
+- 创作主页/详情态侧边栏改为 Obsidian 式可折叠树：点击作品只展开/折叠其功能区子项，点击子项才进入对应工作台区域；展开态为会话级状态。
+- 新增 `docs/ui-design-guidelines.md`（界面与交互标准）与 `docs/frontend-interaction-learning.md`（交互能力提升路径），并更新文档地图。
+
 - 作品名称与剧本总简介不再隐藏在工作区菜单：左侧当前作品下方和画布标题旁均新增“编辑作品信息”入口，总简介长度上限提升到 1200 字。
 - 分支画布明确区分“引用剧情块”和“连回画布节点”：引用列表只显示尚未上当前画布的剧情块；已在画布上的内容只能建立连线，且不会复制节点或重排主线路。
 - 剧情块库和角色档案新增批量选择与批量删除；删除前显示影响范围并创建恢复快照，一次撤销即可整体恢复。

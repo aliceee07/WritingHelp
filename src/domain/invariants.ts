@@ -500,5 +500,30 @@ export function validateWorkspaceDocument(input: unknown): ValidationResult {
   gameProjects.forEach((project, index) =>
     validateGameProject(project, `gameProjects[${index}]`, issues)
   );
+  if (document.templates !== undefined && !Array.isArray(document.templates)) {
+    addIssue(issues, "invalid-templates", "templates", "模板库必须是数组");
+  }
+  if (Array.isArray(document.templates)) {
+    const templateIds = validateUniqueIds(issues, document.templates, "templates");
+    document.templates.forEach((template, index) => {
+      if (!isRecord(template)) return;
+      if (typeof template.name !== "string" || !template.name.trim()) {
+        addIssue(issues, "invalid-template-name", `templates[${index}].name`, "模板名称不能为空");
+      }
+      if (typeof template.summary !== "string" || typeof template.content !== "string") {
+        addIssue(issues, "invalid-template-content", `templates[${index}]`, "模板内容必须是文本");
+      }
+      if (template.preset !== undefined && template.preset !== "western-history") {
+        addIssue(issues, "invalid-template-preset", `templates[${index}].preset`, "模板预设无效");
+      }
+    });
+    if (
+      document.activeTemplateId !== undefined &&
+      document.activeTemplateId !== null &&
+      (typeof document.activeTemplateId !== "string" || !templateIds.has(document.activeTemplateId))
+    ) {
+      addIssue(issues, "invalid-active-template", "activeTemplateId", "活动模板不存在");
+    }
+  }
   return { valid: issues.length === 0, issues };
 }

@@ -8,6 +8,7 @@ import {
   generateGameContentMarkdown
 } from "./application/game-content-export";
 import { generateStoryManuscript } from "./application/story-manuscript";
+import { mergeWorkspaceIncrementally, type IncrementalWorkspaceImport } from "./application/workspace-import";
 import { validateWorkspaceDocument } from "./domain/invariants";
 import type {
   GameContentExport,
@@ -55,6 +56,10 @@ export interface ActCanvasRuntime {
   listSnapshots(): Promise<WorkspaceSnapshot[]>;
   validate(document: unknown): ReturnType<typeof validateWorkspaceDocument>;
   migrate(document: unknown): WorkspaceDocument;
+  mergeIncrementally(
+    current: WorkspaceDocument,
+    incoming: WorkspaceDocument
+  ): IncrementalWorkspaceImport;
   execute(document: WorkspaceDocument, command: WorkspaceCommand): WorkspaceDocument;
   generateManuscript(project: Project, canvas: NarrativeCanvas): string;
   generateGameContentExport(
@@ -124,6 +129,9 @@ try {
     migrate(document) {
       return migrateWorkspaceDocument(document);
     },
+    mergeIncrementally(current, incoming) {
+      return mergeWorkspaceIncrementally(current, incoming);
+    },
     execute(document, command) {
       return executeWorkspaceCommand(document, command);
     },
@@ -183,6 +191,9 @@ try {
     },
     migrate(document) {
       return migrateWorkspaceDocument(document);
+    },
+    mergeIncrementally(current, incoming) {
+      return mergeWorkspaceIncrementally(current, incoming);
     },
     execute(document, command) {
       return executeWorkspaceCommand(document, command);

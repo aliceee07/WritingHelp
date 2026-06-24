@@ -1,18 +1,34 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+
+async function openGameSection(page: Page, target: string) {
+  await page
+    .locator(`.main-nav .nav-subentry[data-nav-space="game"][data-nav-target="${target}"]`)
+    .first()
+    .click();
+}
+
+async function openGameWorkbench(page: Page) {
+  const gameNode = page.locator('.main-nav [data-nav-toggle^="game:"]');
+  if (await gameNode.count()) {
+    await gameNode.first().click();
+    await openGameSection(page, "base");
+  } else {
+    await page.locator('.main-nav [data-hub-create="game"]').click();
+    await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+  }
+}
 
 test("creates a history reference game project from the empty game workspace", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
-  await page.locator('[data-nav="game"]').click();
-  await expect(page.locator("#projectNameLabel")).toHaveText("尚无游戏文案");
-  await page.keyboard.press("3");
-  await expect(page.locator("body")).toHaveAttribute("data-section", "templates");
-  await expect(page.locator(".template-library-page")).toContainText("欧美历史参考");
-  await page.locator("[data-template-action='apply-western-history-reference']").click();
+  await page.locator('.main-nav [data-hub-home="templates"]').click();
+  await page.locator('#canvasStage [data-hub-item="templates"]').click();
+  await expect(page.locator(".hub-detail-page")).toContainText("欧美历史参考");
+  await page.locator("[data-template-action='apply-current']").click();
 
-  await expect(page.locator("#projectNameLabel")).toHaveText("欧美历史参考样稿");
+  await expect(page.locator("body")).toHaveAttribute("data-section", "game");
   await expect(page.locator(".game-map-title strong")).toHaveText("印欧扩散与雅利安语境");
   await expect(page.locator("[data-game-field='active-map'] option")).toHaveCount(6);
   await expect(page.locator("[data-game-field='map-time-slice']")).toHaveValue("约公元前4000-前1000");
@@ -34,7 +50,8 @@ test("creates a history reference game project from the empty game workspace", a
   await expect(page.locator(".game-selected-point")).toContainText("中美洲：玛雅、阿兹特克/墨西加等城市文明");
   await expect(page.locator(".game-map-marker.selected")).toHaveAttribute("title", /中美洲/);
 
-  await page.locator("[data-game-section='world']").click();
+  await expect(page.locator('.main-nav .nav-subentry[data-nav-space="game"][data-nav-target="world"]')).toHaveCount(0);
+  await openGameSection(page, "base");
   await expect(page.locator("[data-game-field='history-summary']")).toHaveValue(/雅利安/);
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 });
@@ -49,43 +66,20 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   await page.goto("/");
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
-  await page.locator('[data-nav="game"]').click();
-  await expect(page.locator(".game-empty-state")).toBeVisible();
-  await page.locator("[data-game-action='create-project']").click();
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await expect(page.locator('#canvasStage [data-hub-create="game"]')).toBeVisible();
+  await page.locator('#canvasStage [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
   await expect(page.locator(".game-page")).toBeVisible();
-  await expect(page.locator("#projectScopeLabel")).toHaveText("游戏文案项目 · 共 1 个");
 
   await page.locator("[data-game-field='project-name']").fill("雾港旧约");
   await page.locator("[data-game-field='project-logline']").fill("玩家在潮汐城市中调查一场被改写的战争。");
 
-  await page.locator("#projectSwitcher").click();
-  await page.locator("#newProjectButton").click();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("[data-game-field='project-name']")).toHaveValue("未命名游戏文案");
-
-  await page.locator("#projectSwitcher").click();
-  await page.locator("[data-game-project-id]").filter({ hasText: "雾港旧约" }).click();
-  await expect(page.locator("[data-game-field='project-name']")).toHaveValue("雾港旧约");
-
-  await page.locator("#projectSwitcher").click();
-  await page.getByRole("button", { name: "删除游戏文案 未命名游戏文案" }).click();
-  await expect(page.locator("#deleteProjectModal")).toBeVisible();
-  await page.locator("#confirmDeleteProjectButton").click();
-  await expect(page.locator("#projectNameLabel")).toHaveText("雾港旧约");
-  await page.locator("#projectSwitcher").click();
-  await expect(page.locator("[data-game-project-id]")).toHaveCount(1);
-  await expect(page.locator("[data-game-project-id]")).toContainText("雾港旧约");
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("2");
-  await expect(page.locator("body")).toHaveAttribute("data-section", "canvas");
-  await page.keyboard.press("1");
-  await expect(page.locator("body")).toHaveAttribute("data-section", "game");
-
-  await page.locator("[data-game-section='world']").click();
+  await openGameSection(page, "base");
   await page.locator("[data-game-field='world-overview']").fill("雾港由潮汐机关维持秩序。");
   await page.locator("[data-game-field='history-summary']").fill("三十年前的封港战争改变了城市权力结构。");
 
-  await page.locator("[data-game-section='characters']").click();
+  await openGameSection(page, "characters");
   await page.locator("[data-game-input='character-name']").fill("林潮");
   await page.locator("[data-game-input='character-role']").fill("调查员");
   await page.locator("[data-game-input='character-goal']").fill("找到战争记录被篡改的证据");
@@ -94,7 +88,7 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   await page.locator("[data-game-action='add-character']").click();
   await expect(page.locator(".character-list")).toContainText("林潮");
 
-  await page.locator("[data-game-section='story']").click();
+  await openGameSection(page, "story");
   const characterId = await page.locator("[data-game-input='story-character'] option").nth(1).getAttribute("value");
   if (!characterId) throw new Error("created game character option is missing");
   await page.locator("[data-game-input='story-title']").fill("抵达雾港");
@@ -103,7 +97,7 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   await page.locator("[data-game-action='add-story-block']").click();
   await expect(page.locator(".story-list")).toContainText("抵达雾港");
 
-  await page.locator("[data-game-section='map']").click();
+  await openGameSection(page, "map");
   await page.locator("[data-game-field='map-name']").fill("雾港群岛");
   await page.locator("[data-game-field='map-time-slice']").fill("旧历 30 年后");
   await page.locator("[data-game-field='map-description']").fill("当前可探索区域围绕旧灯塔展开。");
@@ -176,8 +170,8 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   });
 
   await page.reload();
-  await page.locator('[data-nav="game"]').click();
-  await page.locator("[data-game-section='map']").click();
+  await openGameWorkbench(page);
+  await openGameSection(page, "map");
   await expect(page.locator(".game-map-vector-layer polygon")).toHaveCount(1);
   await expect(page.locator(".game-map-vector-layer polyline")).toHaveCount(1);
 
@@ -214,9 +208,9 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   expect(markdown).toContain("抵达雾港");
 
   await page.reload();
-  await page.locator('[data-nav="game"]').click();
+  await openGameWorkbench(page);
   await expect(page.locator("[data-game-field='project-name']")).toHaveValue("雾港旧约");
-  await page.locator("[data-game-section='map']").click();
+  await openGameSection(page, "map");
   await expect(page.locator(".map-point-list")).toContainText("旧灯塔");
   expect(errors).toEqual([]);
 });

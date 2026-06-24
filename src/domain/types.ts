@@ -229,6 +229,16 @@ export interface GameProject {
   updatedAt: string;
 }
 
+export interface WorkspaceTemplate {
+  id: string;
+  name: string;
+  summary: string;
+  content: string;
+  preset?: "western-history";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type GameContentExportTarget = "ai-markdown-review";
 
 export interface GameContentExportMapPoint {
@@ -311,4 +321,6 @@ export interface WorkspaceDocument {
   projects: Project[];
   activeGameProjectId: string | null;
   gameProjects: GameProject[];
+  templates?: WorkspaceTemplate[];
+  activeTemplateId?: string | null;
 }
