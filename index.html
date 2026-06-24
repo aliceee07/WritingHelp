@@ -213,6 +213,11 @@
             <button class="active" data-view="mid">节拍</button>
             <button data-view="micro">聚焦</button>
           </div>
+          <div class="toolbar-divider canvas-only linear-only"></div>
+          <div class="view-switcher canvas-mode-switcher canvas-only linear-only" role="tablist" aria-label="画布模式">
+            <button class="active" data-canvas-mode="visual">可视</button>
+            <button data-canvas-mode="document">文档</button>
+          </div>
           <div class="toolbar-divider canvas-only"></div>
           <button class="tool-button canvas-only linear-only" id="addBlockButton">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
@@ -267,6 +272,17 @@
 
         <section class="canvas-viewport" id="canvasViewport">
           <div class="canvas-background"></div>
+          <aside class="doc-editor-pane" id="docEditorPane" hidden>
+            <div class="doc-editor-toolbar">
+              <strong>文档编辑</strong>
+              <span class="doc-editor-actions">
+                <button class="tool-button compact" id="docRegenButton" title="从画布重新生成文档">重新生成</button>
+                <button class="tool-button" id="docApplyButton">应用到画布</button>
+              </span>
+            </div>
+            <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false" placeholder="在此用 Markdown 编辑剧情画布……"></textarea>
+            <p class="doc-editor-hint">幕用 ## 标题、剧情块用 ### 标题；保留隐藏的 &lt;!--block:ID--&gt; 标记以便精准回写。应用后右侧画布实时更新。</p>
+          </aside>
           <div class="canvas-stage" id="canvasStage"></div>
           <div class="minimap" id="minimap">
             <div class="minimap-content" id="minimapContent"></div>

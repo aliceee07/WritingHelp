@@ -4,10 +4,13 @@ import {
   compactBranchLayout,
   normalizeBranchActBreaks
 } from "../../domain/branch-layout";
+import type { ParsedCanvasDocument } from "../canvas-document";
 import type {
   ActDefinition,
   BranchCanvas,
+  LinearPlacement,
   NarrativeCanvas,
+  StoryBlock,
   WorkspaceDocument
 } from "../../domain/types";
 
@@ -63,7 +66,13 @@ export type WorkspaceCommand =
     }
   | { type: "normalize-branch-layout"; projectId: string; canvasId: string }
   | { type: "delete-character"; projectId: string; characterId: string }
-  | { type: "delete-characters"; projectId: string; characterIds: string[] };
+  | { type: "delete-characters"; projectId: string; characterIds: string[] }
+  | {
+      type: "apply-linear-document";
+      projectId: string;
+      canvasId: string;
+      doc: ParsedCanvasDocument;
+    };
 
 function projectById(document: WorkspaceDocument, projectId: string) {
   const project = document.projects.find((candidate) => candidate.id === projectId);
@@ -472,6 +481,92 @@ export function executeWorkspaceCommand(
     project.storyBlocks.forEach((block) => {
       block.characters = block.characters.filter((characterId) => !characterIds.has(characterId));
     });
+    project.updatedAt = now;
+  }
+
+  if (command.type === "apply-linear-document") {
+    const project = projectById(document, command.projectId);
+    const canvas = project.canvases.find((candidate) => candidate.id === command.canvasId);
+    if (!canvas) throw new Error(`画布 ${command.canvasId} 不存在`);
+    if (canvas.type !== "linear") throw new Error("只有线性画布支持文档模式回写");
+    const doc = command.doc;
+
+    doc.acts.forEach((actEntry) => {
+      const act = canvas.acts[actEntry.index];
+      if (!act) return;
+      if (actEntry.title !== undefined) act.title = actEntry.title;
+      if (actEntry.subtitle !== undefined) act.subtitle = actEntry.subtitle;
+      if (actEntry.description !== undefined) act.description = actEntry.description;
+    });
+
+    const maxAct = canvas.acts.length - 1;
+    const nameToId = new Map(project.characters.map((character) => [character.name, character.id]));
+    const blocksById = new Map(project.storyBlocks.map((block) => [block.id, block]));
+    const placementByBlockId = new Map(
+      canvas.placements.map((placement) => [placement.blockId, placement])
+    );
+
+    const placements: LinearPlacement[] = [];
+    let newBlockCounter = 0;
+
+    doc.blocks.forEach((entry, order) => {
+      const actIndex = Math.max(0, Math.min(maxAct, entry.actIndex));
+      const characterIds: string[] = [];
+      let hasUnknownName = false;
+      entry.characterNames.forEach((name) => {
+        const id = nameToId.get(name);
+        if (id) {
+          if (!characterIds.includes(id)) characterIds.push(id);
+        } else if (name) {
+          hasUnknownName = true;
+        }
+      });
+      const characterDisplay = entry.characterNames.join("、");
+
+      let block: StoryBlock | undefined =
+        entry.id ? blocksById.get(entry.id) : undefined;
+
+      if (block) {
+        block.title = entry.title;
+        block.summary = entry.summary;
+        block.theory = entry.theory;
+        block.emotion = entry.emotion;
+        block.characters = characterIds;
+        block.notes = entry.notes;
+        if (hasUnknownName) block.characterDisplay = characterDisplay;
+        else delete block.characterDisplay;
+      } else {
+        const id = `block-${Date.now().toString(36)}-${(newBlockCounter += 1)}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        block = {
+          id,
+          title: entry.title,
+          summary: entry.summary,
+          characters: characterIds,
+          emotion: entry.emotion,
+          theory: entry.theory,
+          notes: entry.notes
+        };
+        if (hasUnknownName) block.characterDisplay = characterDisplay;
+        project.storyBlocks.push(block);
+        blocksById.set(id, block);
+      }
+
+      const existingPlacement = placementByBlockId.get(block.id);
+      placements.push({
+        id:
+          existingPlacement?.id ||
+          `placement-${Date.now().toString(36)}-${order}-${Math.random().toString(36).slice(2, 8)}`,
+        blockId: block.id,
+        act: actIndex,
+        order
+      });
+    });
+
+    canvas.placements = placements;
+    ensureActCapacities(canvas);
+    canvas.updatedAt = now;
     project.updatedAt = now;
   }
 

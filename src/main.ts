@@ -8,11 +8,17 @@ import {
   generateGameContentMarkdown
 } from "./application/game-content-export";
 import { generateStoryManuscript } from "./application/story-manuscript";
+import {
+  parseLinearCanvasDocument,
+  serializeLinearCanvasDocument,
+  type ParsedCanvasDocument
+} from "./application/canvas-document";
 import { mergeWorkspaceIncrementally, type IncrementalWorkspaceImport } from "./application/workspace-import";
 import { validateWorkspaceDocument } from "./domain/invariants";
 import type {
   GameContentExport,
   GameProject,
+  LinearCanvas,
   NarrativeCanvas,
   Project,
   WorkspaceDocument,
@@ -62,6 +68,11 @@ export interface ActCanvasRuntime {
   ): IncrementalWorkspaceImport;
   execute(document: WorkspaceDocument, command: WorkspaceCommand): WorkspaceDocument;
   generateManuscript(project: Project, canvas: NarrativeCanvas): string;
+  serializeLinearCanvasDocument(project: Project, canvas: LinearCanvas): string;
+  parseLinearCanvasDocument(markdown: string): {
+    doc: ParsedCanvasDocument;
+    issues: Array<{ message: string }>;
+  };
   generateGameContentExport(
     project: GameProject,
     workspaceSchemaVersion: WorkspaceSchemaVersion
@@ -138,6 +149,12 @@ try {
     generateManuscript(project, canvas) {
       return generateStoryManuscript(project, canvas);
     },
+    serializeLinearCanvasDocument(project, canvas) {
+      return serializeLinearCanvasDocument(project, canvas);
+    },
+    parseLinearCanvasDocument(markdown) {
+      return parseLinearCanvasDocument(markdown);
+    },
     generateGameContentExport(project, workspaceSchemaVersion) {
       return generateGameContentExport(project, workspaceSchemaVersion);
     },
@@ -200,6 +217,12 @@ try {
     },
     generateManuscript(project, canvas) {
       return generateStoryManuscript(project, canvas);
+    },
+    serializeLinearCanvasDocument(project, canvas) {
+      return serializeLinearCanvasDocument(project, canvas);
+    },
+    parseLinearCanvasDocument(markdown) {
+      return parseLinearCanvasDocument(markdown);
     },
     generateGameContentExport(project, workspaceSchemaVersion) {
       return generateGameContentExport(project, workspaceSchemaVersion);

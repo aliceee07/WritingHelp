@@ -888,6 +888,10 @@ kbd {
   box-shadow: 0 2px 8px rgba(51, 48, 38, 0.08);
 }
 
+.view-switcher.canvas-mode-switcher {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .toolbar-divider {
   width: 1px;
   height: 22px;
@@ -6740,4 +6744,97 @@ body[data-empty-canvas="true"] .canvas-hint {
     bottom: 12px;
     width: calc(100vw - 24px);
   }
+}
+
+/* ── Document mode (canvas editor pane) ── */
+
+#docEditorPane {
+  display: none;
+}
+
+body[data-canvas-mode="document"] #canvasViewport {
+  display: grid;
+  grid-template-columns: minmax(360px, 44%) 1fr;
+  overflow: hidden;
+}
+
+body[data-canvas-mode="document"] #docEditorPane {
+  display: flex;
+  grid-column: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 14px;
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+}
+
+body[data-canvas-mode="document"] #canvasStage {
+  grid-column: 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+body[data-canvas-mode="document"] #minimap,
+body[data-canvas-mode="document"] .canvas-hint {
+  display: none;
+}
+
+.doc-editor-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.doc-editor-toolbar strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.doc-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-editor-textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  line-height: 1.65;
+  resize: none;
+  overflow: auto;
+}
+
+.doc-editor-textarea:focus {
+  outline: none;
+  border-color: #c8c4b8;
+  box-shadow: 0 0 0 2px rgba(116, 88, 216, 0.08);
+}
+
+.doc-editor-textarea::placeholder {
+  color: var(--muted-2);
+}
+
+.doc-editor-hint {
+  flex-shrink: 0;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
 }

@@ -2421,6 +2421,8 @@ const state = {
   gameSection: "base",
   templateSection: "overview",
   view: "mid",
+  canvasMode: "visual",
+  docDirty: false,
   focusedAct: 0,
   zoom: 1,
   activeLayer: null,
@@ -2909,6 +2911,9 @@ const els = {
   workspaceImportInput: document.querySelector("#workspaceImportInput"),
   snapshotModal: document.querySelector("#snapshotModal"),
   snapshotList: document.querySelector("#snapshotList"),
+  docEditor: document.querySelector("#docEditor"),
+  docApplyButton: document.querySelector("#docApplyButton"),
+  docRegenButton: document.querySelector("#docRegenButton"),
   toast: document.querySelector("#toast")
 };
 
@@ -3580,6 +3585,8 @@ function syncSectionChrome() {
       : hasProject ? "false" : "true";
   document.body.dataset.emptyCanvas = hasProject && !hasCanvas ? "true" : "false";
   document.body.dataset.canvasType = canvas?.type || "none";
+  document.body.dataset.canvasMode =
+    hasCanvas && canvas?.type === "linear" && state.section === "canvas" ? state.canvasMode : "visual";
   document.querySelectorAll(".canvas-only:not(#activeFilter)").forEach((element) => {
     element.hidden = !hasCanvas || state.section !== "canvas";
   });
@@ -3708,15 +3715,28 @@ function render() {
   }
   els.stage.style.transform = state.section === "canvas" ? `scale(${state.zoom})` : "none";
   els.zoomValue.textContent = `${Math.round(state.zoom * 100)}%`;
+  const activeCanvas = currentCanvas();
+  const renderLinearAsDocumentMid =
+    state.section === "canvas" && activeCanvas?.type === "linear" && state.canvasMode === "document";
+  const activeView = renderLinearAsDocumentMid ? "mid" : state.view;
   document.querySelectorAll("[data-view]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.view === state.view);
+    button.classList.toggle("active", button.dataset.view === activeView);
   });
+  document.querySelectorAll("[data-canvas-mode]").forEach((button) => {
+    button.classList.toggle(
+      "active",
+      button.dataset.canvasMode ===
+        (state.section === "canvas" && activeCanvas?.type === "linear" ? state.canvasMode : "visual")
+    );
+  });
+  const docEditorPane = els.docEditorPane || document.querySelector("#docEditorPane");
+  if (docEditorPane) docEditorPane.hidden = !renderLinearAsDocumentMid;
 
   const titles = {
     canvas:
-      currentCanvas()?.type === "branch"
+      activeCanvas?.type === "branch"
         ? "分支结构"
-        : { macro: "宏观结构", mid: "全局节拍", micro: `${actLabel(state.focusedAct)}聚焦` }[state.view],
+        : { macro: "宏观结构", mid: "全局节拍", micro: `${actLabel(state.focusedAct)}聚焦` }[activeView],
     blocks: "剧情块库",
     characters: "角色档案",
     notes: "创作笔记",
@@ -3726,11 +3746,20 @@ function render() {
   els.viewTitle.textContent = titles[state.section];
 
   if (state.section === "canvas") {
-    if (currentCanvas().type === "branch") renderBranchCanvas();
+    if (activeCanvas.type === "branch") renderBranchCanvas();
     else {
-      if (state.view === "macro") renderMacro();
-      if (state.view === "mid") renderMid();
-      if (state.view === "micro") renderMicro();
+      if (renderLinearAsDocumentMid) {
+        const editor = els.docEditor || document.querySelector("#docEditor");
+        if (editor && !editor.matches(":focus") && !state.docDirty) {
+          editor.value = window.actCanvasRuntime.serializeLinearCanvasDocument(
+            currentProject(),
+            activeCanvas
+          );
+        }
+      }
+      if (activeView === "macro") renderMacro();
+      if (activeView === "mid") renderMid();
+      if (activeView === "micro") renderMicro();
     }
   }
   if (state.section === "blocks") renderBlocksPage();
@@ -8678,6 +8707,16 @@ document.querySelectorAll("[data-view]").forEach((button) => {
   });
 });
 
+document.querySelectorAll("[data-canvas-mode]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const nextMode = button.dataset.canvasMode;
+    if (nextMode !== "visual" && nextMode !== "document") return;
+    state.canvasMode = nextMode;
+    state.docDirty = false;
+    render();
+  });
+});
+
 document.querySelectorAll(".layer-item").forEach((item) => {
   item.addEventListener("click", () => {
     const layer = item.dataset.layer;
@@ -8734,6 +8773,53 @@ els.characterPicker.addEventListener("click", (event) => {
 });
 
 els.emotionRange.addEventListener("input", () => updateEmotionValue(els.emotionRange.value));
+
+function applyLinearDocumentFromEditor() {
+  const project = currentProject();
+  const canvas = currentCanvas();
+  if (!els.docEditor || !project || !canvas || canvas.type !== "linear" || state.section !== "canvas") return;
+  const md = els.docEditor.value;
+  const { doc, issues } = window.actCanvasRuntime.parseLinearCanvasDocument(md);
+  if (issues && issues.length) {
+    showToast(`文档解析失败：${issues[0].message}`);
+    return;
+  }
+  pushHistory();
+  try {
+    executeWorkspaceCommand({
+      type: "apply-linear-document",
+      projectId: project.id,
+      canvasId: canvas.id,
+      doc
+    });
+  } catch (error) {
+    state.history.pop();
+    showToast(`应用失败：${error.message || "数据无效"}`);
+    return;
+  }
+  loadActiveCanvas();
+  state.docDirty = false;
+  render();
+  showToast("已应用到画布");
+}
+
+els.docEditor?.addEventListener("input", () => {
+  state.docDirty = true;
+});
+
+els.docRegenButton?.addEventListener("click", () => {
+  state.docDirty = false;
+  render();
+});
+
+els.docApplyButton?.addEventListener("click", applyLinearDocumentFromEditor);
+
+els.docEditor?.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    applyLinearDocumentFromEditor();
+  }
+});
 
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
   button.addEventListener("click", closeStructureModal);
