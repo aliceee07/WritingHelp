@@ -276,6 +276,7 @@
             <div class="doc-editor-toolbar">
               <strong>文档编辑</strong>
               <span class="doc-editor-actions">
+                <button class="tool-button" id="canvasFloatOpenButton" type="button" aria-label="打开画布预览" title="打开画布预览" hidden>打开预览</button>
                 <button class="tool-button compact" id="docRegenButton" title="从画布重新生成文档">重新生成</button>
                 <button class="tool-button" id="docApplyButton">应用到画布</button>
               </span>
@@ -283,7 +284,18 @@
             <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false" placeholder="在此用 Markdown 编辑剧情画布……"></textarea>
             <p class="doc-editor-hint">幕用 ## 标题、剧情块用 ### 标题；保留隐藏的 &lt;!--block:ID--&gt; 标记以便精准回写。应用后右侧画布实时更新。</p>
           </aside>
-          <div class="canvas-stage" id="canvasStage"></div>
+          <div class="canvas-float-window" id="canvasFloatWindow">
+            <div class="canvas-float-bar" id="canvasFloatBar">
+              <strong>画布预览</strong>
+              <button class="icon-button" id="canvasFloatToggle" type="button" aria-label="收起画布预览" title="收起画布预览">
+                <svg viewBox="0 0 24 24"><path d="M7 10h10M7 14h6"/></svg>
+              </button>
+            </div>
+            <div class="canvas-float-body" id="canvasFloatBody">
+              <div class="canvas-stage" id="canvasStage"></div>
+            </div>
+          </div>
+          <button class="tool-button" id="canvasFloatLauncher" type="button" aria-label="打开画布预览" title="打开画布预览" hidden>打开预览</button>
           <div class="minimap" id="minimap">
             <div class="minimap-content" id="minimapContent"></div>
             <div class="minimap-window"></div>

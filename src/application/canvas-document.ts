@@ -45,9 +45,21 @@ const STRUCTURAL_PREFIX = new RegExp(
   `^(#|>|${FIELD_BEAT}|${FIELD_CHARACTERS}|${FIELD_EMOTION}|${FIELD_SUBTITLE}|${FIELD_DUTY})`
 );
 
-function escapeSummary(value: string): string {
-  const escaped = escapeText(value);
+// Multi-line summaries are serialized as natural physical lines (one markdown line
+// per summary line) rather than a single line with a literal "\n" sequence. Each
+// line is escaped on its own: backslashes and HTML-comment openers are escaped, and
+// a protective leading backslash is added when a line would otherwise be mistaken for
+// a heading/quote/field. Notably, real newlines are NOT collapsed into literal "\n".
+function escapeSummaryLine(line: string): string {
+  const escaped = String(line).replaceAll("\\", "\\\\").replaceAll("<!--", "<\\!--");
   return STRUCTURAL_PREFIX.test(escaped) ? `\\${escaped}` : escaped;
+}
+
+function serializeSummary(summary: string): string[] {
+  return String(summary)
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => escapeSummaryLine(line));
 }
 
 function unescapeText(value: string): string {
@@ -103,7 +115,7 @@ export function serializeLinearCanvasDocument(project: Project, canvas: LinearCa
       lines.push(`### ${escapeText(block.title)} <!--block:${block.id}-->`);
       lines.push("");
       if (block.summary && block.summary.trim()) {
-        lines.push(escapeSummary(block.summary));
+        serializeSummary(block.summary).forEach((summaryLine) => lines.push(summaryLine));
         lines.push("");
       }
       const names = characterNamesFor(project, block);

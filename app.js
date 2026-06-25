@@ -2423,6 +2423,9 @@ const state = {
   view: "mid",
   canvasMode: "visual",
   docDirty: false,
+  canvasFloatCollapsed: false,
+  canvasFloatPosition: null,
+  canvasFloatSize: null,
   focusedAct: 0,
   zoom: 1,
   activeLayer: null,
@@ -2914,6 +2917,11 @@ const els = {
   docEditor: document.querySelector("#docEditor"),
   docApplyButton: document.querySelector("#docApplyButton"),
   docRegenButton: document.querySelector("#docRegenButton"),
+  canvasFloatOpenButton: document.querySelector("#canvasFloatOpenButton"),
+  canvasFloatWindow: document.querySelector("#canvasFloatWindow"),
+  canvasFloatBar: document.querySelector("#canvasFloatBar"),
+  canvasFloatToggle: document.querySelector("#canvasFloatToggle"),
+  canvasFloatLauncher: document.querySelector("#canvasFloatLauncher"),
   toast: document.querySelector("#toast")
 };
 
@@ -3649,6 +3657,82 @@ function syncSectionChrome() {
   }
 }
 
+function isLinearDocumentCanvasMode(canvas = currentCanvas()) {
+  return state.section === "canvas" && canvas?.type === "linear" && state.canvasMode === "document";
+}
+
+function clampCanvasFloatPosition(position, size) {
+  if (!position) return null;
+  const width = Math.max(240, Number(size?.width) || els.canvasFloatWindow?.offsetWidth || 392);
+  const height = Math.max(180, Number(size?.height) || els.canvasFloatWindow?.offsetHeight || 320);
+  const margin = 8;
+  const maxX = Math.max(margin, els.viewport.clientWidth - width - margin);
+  const maxY = Math.max(margin, els.viewport.clientHeight - height - margin);
+  return {
+    x: Math.round(Math.min(Math.max(position.x, margin), maxX)),
+    y: Math.round(Math.min(Math.max(position.y, margin), maxY))
+  };
+}
+
+function syncCanvasFloatWindowMetrics() {
+  if (!els.canvasFloatWindow || els.canvasFloatWindow.hidden) return;
+  const windowRect = els.canvasFloatWindow.getBoundingClientRect();
+  const viewportRect = els.viewport.getBoundingClientRect();
+  state.canvasFloatPosition = {
+    x: Math.round(windowRect.left - viewportRect.left),
+    y: Math.round(windowRect.top - viewportRect.top)
+  };
+  state.canvasFloatSize = {
+    width: Math.round(windowRect.width),
+    height: Math.round(windowRect.height)
+  };
+}
+
+function applyCanvasFloatWindowState(renderLinearAsDocumentMid) {
+  if (!els.canvasFloatWindow) return;
+
+  if (!renderLinearAsDocumentMid) {
+    els.canvasFloatWindow.hidden = false;
+    if (els.canvasFloatLauncher) els.canvasFloatLauncher.hidden = true;
+    if (els.canvasFloatOpenButton) els.canvasFloatOpenButton.hidden = true;
+    els.canvasFloatWindow.style.left = "";
+    els.canvasFloatWindow.style.top = "";
+    els.canvasFloatWindow.style.right = "";
+    els.canvasFloatWindow.style.bottom = "";
+    els.canvasFloatWindow.style.width = "";
+    els.canvasFloatWindow.style.height = "";
+    return;
+  }
+
+  const collapsed = Boolean(state.canvasFloatCollapsed);
+  els.canvasFloatWindow.hidden = collapsed;
+  if (els.canvasFloatLauncher) els.canvasFloatLauncher.hidden = !collapsed;
+  if (els.canvasFloatOpenButton) els.canvasFloatOpenButton.hidden = !collapsed;
+  if (collapsed) return;
+
+  if (state.canvasFloatSize?.width && state.canvasFloatSize?.height) {
+    els.canvasFloatWindow.style.width = `${Math.round(state.canvasFloatSize.width)}px`;
+    els.canvasFloatWindow.style.height = `${Math.round(state.canvasFloatSize.height)}px`;
+  } else {
+    els.canvasFloatWindow.style.width = "";
+    els.canvasFloatWindow.style.height = "";
+  }
+
+  if (state.canvasFloatPosition) {
+    const clamped = clampCanvasFloatPosition(state.canvasFloatPosition, state.canvasFloatSize);
+    state.canvasFloatPosition = clamped;
+    els.canvasFloatWindow.style.left = `${clamped.x}px`;
+    els.canvasFloatWindow.style.top = `${clamped.y}px`;
+    els.canvasFloatWindow.style.right = "auto";
+    els.canvasFloatWindow.style.bottom = "auto";
+  } else {
+    els.canvasFloatWindow.style.left = "";
+    els.canvasFloatWindow.style.top = "";
+    els.canvasFloatWindow.style.right = "";
+    els.canvasFloatWindow.style.bottom = "";
+  }
+}
+
 function render() {
   ensureActiveSelections();
   persistState();
@@ -3657,6 +3741,7 @@ function render() {
   syncSectionChrome();
   syncNavigationChrome();
   renderSidebarNavigation();
+  applyCanvasFloatWindowState(false);
   if (state.workspaceMode === "home") {
     els.stage.style.transform = "none";
     renderHubHomePage();
@@ -3716,8 +3801,7 @@ function render() {
   els.stage.style.transform = state.section === "canvas" ? `scale(${state.zoom})` : "none";
   els.zoomValue.textContent = `${Math.round(state.zoom * 100)}%`;
   const activeCanvas = currentCanvas();
-  const renderLinearAsDocumentMid =
-    state.section === "canvas" && activeCanvas?.type === "linear" && state.canvasMode === "document";
+  const renderLinearAsDocumentMid = isLinearDocumentCanvasMode(activeCanvas);
   const activeView = renderLinearAsDocumentMid ? "mid" : state.view;
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === activeView);
@@ -3731,6 +3815,7 @@ function render() {
   });
   const docEditorPane = els.docEditorPane || document.querySelector("#docEditorPane");
   if (docEditorPane) docEditorPane.hidden = !renderLinearAsDocumentMid;
+  applyCanvasFloatWindowState(renderLinearAsDocumentMid);
 
   const titles = {
     canvas:
@@ -6512,6 +6597,35 @@ function runBranchCanvasCommand(command, successMessage) {
 
 function bindBranchInteractions() {
   const graph = els.stage.querySelector(".branch-graph");
+  const canMoveBranchNodeToStep = (nodeId, targetStep) => {
+    const project = currentProject();
+    const canvas = currentCanvas();
+    if (!project || !canvas || canvas.type !== "branch" || !nodeId) return false;
+    try {
+      const beforeSteps = new Map(state.branchNodes.map((node) => [node.id, node.step]));
+      const nextDocument = window.actCanvasRuntime.execute(currentWorkspaceDocument(), {
+        type: "move-branch-node",
+        projectId: project.id,
+        canvasId: canvas.id,
+        nodeId,
+        targetStep
+      });
+      const nextProject = nextDocument.projects.find((candidate) => candidate.id === project.id);
+      const nextCanvas = nextProject?.canvases.find((candidate) => candidate.id === canvas.id);
+      return Boolean(
+        nextCanvas?.type === "branch" &&
+          nextCanvas.nodes.some((node) => beforeSteps.get(node.id) !== node.step)
+      );
+    } catch {
+      return false;
+    }
+  };
+  const clearBranchDropSlots = () => {
+    els.stage
+      .querySelectorAll(".branch-node-drop-slot.active")
+      .forEach((slot) => slot.classList.remove("active"));
+  };
+
   els.stage.querySelectorAll("[data-branch-node]").forEach((card) => {
     card.addEventListener("click", () => {
       if (state.draggingBranchNodeId) return;
@@ -6529,14 +6643,18 @@ function bindBranchInteractions() {
       state.draggingBranchNodeId = null;
       card.classList.remove("dragging");
       graph?.classList.remove("is-node-dragging");
-      els.stage
-        .querySelectorAll(".branch-node-drop-slot.active")
-        .forEach((slot) => slot.classList.remove("active"));
+      clearBranchDropSlots();
     });
   });
   els.stage.querySelectorAll("[data-branch-drop-step]").forEach((slot) => {
     slot.addEventListener("dragover", (event) => {
-      if (!state.draggingBranchNodeId) return;
+      const nodeId = state.draggingBranchNodeId || event.dataTransfer.getData("text/plain");
+      const targetStep = Number(slot.dataset.branchDropStep);
+      clearBranchDropSlots();
+      if (!canMoveBranchNodeToStep(nodeId, targetStep)) {
+        event.dataTransfer.dropEffect = "none";
+        return;
+      }
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       slot.classList.add("active");
@@ -6546,14 +6664,16 @@ function bindBranchInteractions() {
       event.preventDefault();
       const nodeId = state.draggingBranchNodeId || event.dataTransfer.getData("text/plain");
       state.draggingBranchNodeId = null;
-      if (!nodeId) return;
+      const targetStep = Number(slot.dataset.branchDropStep);
+      clearBranchDropSlots();
+      if (!canMoveBranchNodeToStep(nodeId, targetStep)) return;
       runBranchCanvasCommand(
         {
           type: "move-branch-node",
           projectId: currentProject().id,
           canvasId: currentCanvas().id,
           nodeId,
-          targetStep: Number(slot.dataset.branchDropStep)
+          targetStep
         },
         "剧情节点已移动，后续节点已顺延"
       );
@@ -6771,6 +6891,44 @@ function renderPlotCard(block, act) {
   `;
 }
 
+function plotCardDropPosition(event, card) {
+  const rect = card.getBoundingClientRect();
+  return event.clientY > rect.top + rect.height / 2 ? "after" : "before";
+}
+
+function clearPlotDropTargets() {
+  document
+    .querySelectorAll(".plot-card.drop-target, .act-cards.drop-target")
+    .forEach((item) => {
+      item.classList.remove("drop-target", "drop-before", "drop-after");
+      delete item.dataset.dropPosition;
+    });
+}
+
+function wouldMoveBlockChangeOrder(sourceId, targetId, position = "before") {
+  if (!sourceId || !targetId || sourceId === targetId) return false;
+  const source = state.blocks.find((block) => block.id === sourceId);
+  const target = state.blocks.find((block) => block.id === targetId);
+  if (!source || !target) return false;
+  if (source.act !== target.act) return true;
+
+  const currentIds = blocksForAct(source.act).map((block) => block.id);
+  const nextIds = currentIds.filter((id) => id !== sourceId);
+  const targetIndex = nextIds.indexOf(targetId);
+  if (targetIndex < 0) return false;
+  nextIds.splice(targetIndex + (position === "after" ? 1 : 0), 0, sourceId);
+  return nextIds.join("\u0000") !== currentIds.join("\u0000");
+}
+
+function wouldMoveBlockToActChangeOrder(sourceId, targetAct) {
+  if (!sourceId || !Number.isInteger(targetAct)) return false;
+  const source = state.blocks.find((block) => block.id === sourceId);
+  if (!source) return false;
+  if (source.act !== targetAct) return true;
+  const actBlocks = blocksForAct(targetAct);
+  return actBlocks[actBlocks.length - 1]?.id !== sourceId;
+}
+
 function bindMidInteractions() {
   els.stage.querySelectorAll("[data-block-id]").forEach((card) => {
     card.addEventListener("dblclick", () => openDrawer(card.dataset.blockId));
@@ -6788,26 +6946,59 @@ function bindMidInteractions() {
     });
     card.addEventListener("dragend", () => {
       state.draggingId = null;
-      document.querySelectorAll(".drop-target, .dragging").forEach((item) => item.classList.remove("drop-target", "dragging"));
+      clearPlotDropTargets();
+      document.querySelectorAll(".dragging").forEach((item) => item.classList.remove("dragging"));
     });
     card.addEventListener("dragover", (event) => {
+      if (!state.draggingId) return;
       event.preventDefault();
-      if (state.draggingId !== card.dataset.blockId) card.classList.add("drop-target");
+      const position = plotCardDropPosition(event, card);
+      const canDrop = wouldMoveBlockChangeOrder(state.draggingId, card.dataset.blockId, position);
+      event.dataTransfer.dropEffect = canDrop ? "move" : "none";
+      clearPlotDropTargets();
+      if (!canDrop) return;
+      card.dataset.dropPosition = position;
+      card.classList.add("drop-target", `drop-${position}`);
     });
-    card.addEventListener("dragleave", () => card.classList.remove("drop-target"));
+    card.addEventListener("dragleave", () => {
+      card.classList.remove("drop-target", "drop-before", "drop-after");
+      delete card.dataset.dropPosition;
+    });
     card.addEventListener("drop", (event) => {
       event.preventDefault();
-      card.classList.remove("drop-target");
-      moveBlock(state.draggingId, card.dataset.blockId);
+      const sourceId = state.draggingId || event.dataTransfer.getData("text/plain");
+      const position = card.dataset.dropPosition || plotCardDropPosition(event, card);
+      clearPlotDropTargets();
+      if (!wouldMoveBlockChangeOrder(sourceId, card.dataset.blockId, position)) return;
+      moveBlock(sourceId, card.dataset.blockId, position);
     });
   });
 
   els.stage.querySelectorAll("[data-drop-act]").forEach((container) => {
-    container.addEventListener("dragover", (event) => event.preventDefault());
+    container.addEventListener("dragover", (event) => {
+      if (!state.draggingId || event.target.closest("[data-block-id]")) return;
+      const targetAct = Number(container.dataset.dropAct);
+      const canDrop = wouldMoveBlockToActChangeOrder(state.draggingId, targetAct);
+      if (!canDrop) {
+        container.classList.remove("drop-target");
+        return;
+      }
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      clearPlotDropTargets();
+      container.classList.add("drop-target");
+    });
+    container.addEventListener("dragleave", (event) => {
+      if (!container.contains(event.relatedTarget)) container.classList.remove("drop-target");
+    });
     container.addEventListener("drop", (event) => {
       if (event.target.closest("[data-block-id]")) return;
       event.preventDefault();
-      moveBlockToAct(state.draggingId, Number(container.dataset.dropAct));
+      const sourceId = state.draggingId || event.dataTransfer.getData("text/plain");
+      const targetAct = Number(container.dataset.dropAct);
+      clearPlotDropTargets();
+      if (!wouldMoveBlockToActChangeOrder(sourceId, targetAct)) return;
+      moveBlockToAct(sourceId, targetAct);
     });
   });
 
@@ -8155,9 +8346,10 @@ function saveDrawer() {
   showToast("剧情块已保存");
 }
 
-function moveBlock(sourceId, targetId) {
+function moveBlock(sourceId, targetId, position = "before") {
   if (blockAiTaskSourceCanvasAction()) return;
   if (!sourceId || sourceId === targetId) return;
+  if (!wouldMoveBlockChangeOrder(sourceId, targetId, position)) return;
   const source = state.blocks.find((block) => block.id === sourceId);
   const target = state.blocks.find((block) => block.id === targetId);
   if (!source || !target) return;
@@ -8170,7 +8362,7 @@ function moveBlock(sourceId, targetId) {
   const targetIndex = targetActBlocks.findIndex((block) => block.id === targetId);
 
   source.act = targetAct;
-  targetActBlocks.splice(targetIndex, 0, source);
+  targetActBlocks.splice(targetIndex + (position === "after" ? 1 : 0), 0, source);
   if (targetActBlocks.length > state.acts[targetAct].capacity) {
     state.acts[targetAct].capacity = targetActBlocks.length;
   }
@@ -8181,6 +8373,7 @@ function moveBlock(sourceId, targetId) {
 
 function moveBlockToAct(sourceId, targetAct) {
   if (blockAiTaskSourceCanvasAction()) return;
+  if (!wouldMoveBlockToActChangeOrder(sourceId, targetAct)) return;
   const source = state.blocks.find((block) => block.id === sourceId);
   if (!source) return;
   pushHistory();
@@ -8808,6 +9001,12 @@ els.docEditor?.addEventListener("input", () => {
 });
 
 els.docRegenButton?.addEventListener("click", () => {
+  if (
+    state.docDirty &&
+    !window.confirm("当前文档有未应用的修改，重新生成会覆盖这些内容。确定继续吗？")
+  ) {
+    return;
+  }
   state.docDirty = false;
   render();
 });
@@ -8820,6 +9019,65 @@ els.docEditor?.addEventListener("keydown", (event) => {
     applyLinearDocumentFromEditor();
   }
 });
+
+els.canvasFloatToggle?.addEventListener("click", (event) => {
+  event.preventDefault();
+  state.canvasFloatCollapsed = true;
+  render();
+});
+
+els.canvasFloatLauncher?.addEventListener("click", (event) => {
+  event.preventDefault();
+  state.canvasFloatCollapsed = false;
+  render();
+});
+
+els.canvasFloatOpenButton?.addEventListener("click", (event) => {
+  event.preventDefault();
+  state.canvasFloatCollapsed = false;
+  render();
+});
+
+let canvasFloatDrag = null;
+els.canvasFloatBar?.addEventListener("pointerdown", (event) => {
+  if (!isLinearDocumentCanvasMode() || event.button !== 0) return;
+  if (event.target.closest("#canvasFloatToggle")) return;
+  if (!els.canvasFloatWindow || els.canvasFloatWindow.hidden) return;
+  syncCanvasFloatWindowMetrics();
+  if (!state.canvasFloatPosition) return;
+  canvasFloatDrag = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    originX: state.canvasFloatPosition.x,
+    originY: state.canvasFloatPosition.y
+  };
+  els.canvasFloatBar.setPointerCapture(event.pointerId);
+  event.preventDefault();
+  event.stopPropagation();
+});
+
+els.canvasFloatBar?.addEventListener("pointermove", (event) => {
+  if (!canvasFloatDrag || event.pointerId !== canvasFloatDrag.pointerId) return;
+  const nextPosition = {
+    x: canvasFloatDrag.originX + (event.clientX - canvasFloatDrag.startX),
+    y: canvasFloatDrag.originY + (event.clientY - canvasFloatDrag.startY)
+  };
+  state.canvasFloatPosition = clampCanvasFloatPosition(nextPosition, state.canvasFloatSize);
+  applyCanvasFloatWindowState(true);
+});
+
+function stopCanvasFloatDrag(event) {
+  if (!canvasFloatDrag || event.pointerId !== canvasFloatDrag.pointerId) return;
+  if (els.canvasFloatBar?.hasPointerCapture(canvasFloatDrag.pointerId)) {
+    els.canvasFloatBar.releasePointerCapture(canvasFloatDrag.pointerId);
+  }
+  canvasFloatDrag = null;
+  syncCanvasFloatWindowMetrics();
+}
+
+els.canvasFloatBar?.addEventListener("pointerup", stopCanvasFloatDrag);
+els.canvasFloatBar?.addEventListener("pointercancel", stopCanvasFloatDrag);
 
 document.querySelectorAll("[data-close-modal]").forEach((button) => {
   button.addEventListener("click", closeStructureModal);
@@ -8894,6 +9152,7 @@ els.viewport.addEventListener(
 let panStart = null;
 els.viewport.addEventListener("mousedown", (event) => {
   if (
+    isLinearDocumentCanvasMode() ||
     event.button !== 0 ||
     event.target.closest("button, .plot-card, .macro-act, .micro-card, .branch-node, .branch-act-divider")
   ) {
@@ -8917,6 +9176,16 @@ window.addEventListener("mousemove", (event) => {
 window.addEventListener("mouseup", () => {
   panStart = null;
   els.viewport.classList.remove("is-panning");
+});
+
+window.addEventListener("pointerup", () => {
+  if (isLinearDocumentCanvasMode() && !state.canvasFloatCollapsed) syncCanvasFloatWindowMetrics();
+});
+
+window.addEventListener("resize", () => {
+  if (!isLinearDocumentCanvasMode() || state.canvasFloatCollapsed) return;
+  applyCanvasFloatWindowState(true);
+  syncCanvasFloatWindowMetrics();
 });
 
 window.addEventListener("keydown", (event) => {

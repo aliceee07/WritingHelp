@@ -491,12 +491,17 @@ export function executeWorkspaceCommand(
     if (canvas.type !== "linear") throw new Error("只有线性画布支持文档模式回写");
     const doc = command.doc;
 
+    project.logline = doc.logline ?? "";
+
     doc.acts.forEach((actEntry) => {
       const act = canvas.acts[actEntry.index];
       if (!act) return;
+      // The document is the source of truth for an act's text: when an act block
+      // is present in the parsed document we fully sync its title/subtitle/description.
+      // Absent subtitle/description lines mean the user cleared them, so coerce to "".
       if (actEntry.title !== undefined) act.title = actEntry.title;
-      if (actEntry.subtitle !== undefined) act.subtitle = actEntry.subtitle;
-      if (actEntry.description !== undefined) act.description = actEntry.description;
+      act.subtitle = actEntry.subtitle ?? "";
+      act.description = actEntry.description ?? "";
     });
 
     const maxAct = canvas.acts.length - 1;
