@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 集成游戏文案文档模式扩展：修复游戏 e2e 导航在已展开作品节点时误折叠导致子项不可点击；补充游戏分支画板文档模式与 390px 窄屏 Playwright 覆盖。
+- 戏剧与游戏分支画板支持可视/文档模式：新增 `branch-canvas` document target，可确定性序列化/解析完整分支图（节点引用键、连线、幕分割线、路线选择）；删除节点/边前展示影响并创建恢复快照，不删除共享剧情块；应用后经 `branch-layout` 规范化；解析失败提示行号且不部分写入。戏剧使用 `#docEditor` + 浮动分支 payout 预览；游戏 `game:story` 在 branch 画板时复用 `#sectionDocEditor` 与 `projectKind: "game"`。
+- 游戏文案「人物」功能区支持可视/文档模式切换：复用 `# 角色` / `## 人物名 <!--char:ID-->` Markdown 格式，可修改、新增、删除人物并写回 `GameProject`；文档上下文通过 `projectKind: "story" | "game"` 显式区分戏剧与游戏项目；删除人物时级联清理游戏剧情条目与地图点引用，删除前展示影响并创建恢复快照；解析失败提示行号且不会部分写入。
+- 游戏文案「剧情」线性画板支持可视/文档模式切换：复用戏剧线性画布 Markdown 语法与阅读预览，经 `linear-canvas` document target 与 `projectKind: "game"` 写回 `GameProject`；可编辑项目标题/简介、幕信息与剧情条目，支持新增、排序与从当前画板移除引用（保留项目级 `storyBlocks`）；解析失败聚焦错误行且不写入。
+- 作品总览为空时，中央带“＋”的空状态卡片现在可以直接点击创建游戏文案、戏剧作品或模板，并支持键盘操作；不再只能使用右上角创建按钮。
 - 调整作品信息层级与可读性：作品详情将简介移至标题下方，不再另起低信息量面板；游戏文案将「项目基底」与「世界观」合为同一编辑页；作品详情增加明确的删除入口，项目选择菜单中的删除图标不再仅在悬停时出现。以 Obsidian 的正文与表单可读性为基准，提升作品总览、表单标签、输入框、按钮及删除确认信息的默认字号。
 - 左侧导航改造为「常驻的多层级树」，把侧边栏导航与右侧内容切换解耦：所有模式（主页/详情/工作台）下侧栏都渲染同一棵树（空间→作品→功能区），工作台态自动展开当前作品节点并高亮当前功能区；一级空间按钮（`data-hub-space`）改为只折叠/展开本空间子树（会话级 `state.collapsedSpaces`，默认展开），不再切换右侧内容；新增「作品总览/主页」入口（`data-hub-home`）保留主页卡片网格与作品详情的可达性，树底部保留「新增」；移除工作台扁平侧栏分支及 `data-workbench-nav`/`data-game-section`/`data-nav-back` 与「返回作品列表」末位项；同步更新 `act-structure`/`storage-recovery`/`ai-optimization`/`game-content` 及手动 AI 脚本的导航选择器，并更新 `docs/ui-design-guidelines.md`。
 - 修复一批导航与一致性问题：抽出统一的 `enterWorkbench` 工作台入口，让 AI 结果跳转、删除作品、角色动线/图层引导等各入口都同步 `workspaceMode/section/hubSpace` 三态，消除侧栏空白或进不去画布；侧栏子项导航改用独立 `data-nav-space/-item/-target` 属性避免含 `:` 的外部 ID 解析错位，并修正主页/详情态子项永不高亮的一行 bug；去掉 `currentProject()/currentGameProject()` 的静默 `[0]` 回退，改为渲染时显式纠正并写回活动 ID；游戏剧情画板切换对齐戏剧 `switchCanvas`；游戏地图点/人物/剧情删除补加确认；`Escape` 改为「模态→抽屉→菜单」优先级链（模态与抽屉按架构规则仍不被 Escape 关闭）；非 story 画布工作台归零完成度与迷你结构，初始空间按现有项目类型推断；清理死代码（`renderTemplateLibraryPage`、失效的 `[data-nav]/[data-space-nav]/[data-hub-item]` 处理）；正文性卡片文本提升到 ≥12px，并把最常重复的底色提取为 `--surface/--paper/--surface-2` 变量；`.gitignore` 忽略 `.obsidian/`，更新手动 AI 脚本的导航选择器。

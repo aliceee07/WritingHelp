@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { executeWorkspaceCommand } from "../../src/application/commands/workspace";
+import "../../src/application/document/targets";
+import { validateWorkspaceDocument } from "../../src/domain/invariants";
 import type { GameProject, WorkspaceDocument } from "../../src/domain/types";
 
 function fixture(): WorkspaceDocument {
@@ -512,5 +514,96 @@ describe("workspace commands", () => {
       "node-3": 1,
       "node-4": 3
     });
+  });
+
+  test("R6 apply-document removing referenced characters cascades story block references", () => {
+    const source = fixture();
+    const result = executeWorkspaceCommand(source, {
+      type: "apply-document",
+      target: "characters",
+      projectId: "project-1",
+      canvasId: "",
+      doc: { characters: [] }
+    });
+    expect(result.projects[0].characters).toEqual([]);
+    expect(result.projects[0].storyBlocks[0].characters).toEqual([]);
+    expect(validateWorkspaceDocument(result).valid).toBe(true);
+  });
+
+  test("apply-document passes mapId to map target apply", () => {
+    const source = fixture();
+    source.gameProjects = [gameProject("game-1", "Game One")];
+    source.activeGameProjectId = "game-1";
+    const mapId = "game-1-map";
+    source.gameProjects[0].game.world.maps[0].points = [
+      {
+        id: "point-1",
+        name: "旧点位",
+        x: 0.2,
+        y: 0.3,
+        kind: "location",
+        description: "说明",
+        relatedCharacterIds: [],
+        relatedStoryBlockIds: []
+      }
+    ];
+
+    const result = executeWorkspaceCommand(source, {
+      type: "apply-document",
+      target: "map",
+      projectId: "game-1",
+      canvasId: "",
+      mapId,
+      doc: {
+        mapName: "世界地图",
+        points: [
+          {
+            id: "point-1",
+            name: "新点位",
+            kind: "landmark",
+            description: "更新后的说明",
+            relatedCharacterNames: [],
+            relatedStoryBlockNames: []
+          }
+        ]
+      }
+    });
+
+    const map = result.gameProjects[0].game.world.maps.find((item) => item.id === mapId);
+    expect(map?.points).toHaveLength(1);
+    expect(map?.points[0].name).toBe("新点位");
+    expect(map?.points[0].kind).toBe("landmark");
+    expect(map?.points[0].x).toBe(0.2);
+    expect(map?.points[0].y).toBe(0.3);
+    expect(validateWorkspaceDocument(result).valid).toBe(true);
+  });
+
+  test("apply-document passes templateId to template target apply", () => {
+    const source = fixture();
+    source.templates = [
+      {
+        id: "template-1",
+        name: "世界观模板",
+        summary: "",
+        content: "旧内容",
+        createdAt: "2026-06-10T00:00:00.000Z",
+        updatedAt: "2026-06-10T00:00:00.000Z"
+      }
+    ];
+    source.activeTemplateId = "template-1";
+
+    const result = executeWorkspaceCommand(source, {
+      type: "apply-document",
+      target: "template",
+      projectId: "",
+      canvasId: "",
+      templateId: "template-1",
+      doc: {
+        templates: [{ name: "", content: "新模板正文" }]
+      }
+    });
+
+    expect(result.templates?.[0]?.content).toBe("新模板正文");
+    expect(validateWorkspaceDocument(result).valid).toBe(true);
   });
 });

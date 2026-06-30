@@ -254,3 +254,108 @@ test("applies document logline edits and can reopen the collapsed preview", asyn
   await page.locator("#canvasFloatOpenButton").click();
   await expect(page.locator("#canvasFloatWindow")).toBeVisible();
 });
+
+test("applies branch canvas document edits and persists after reload", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
+  await expect(page.locator("body")).toHaveAttribute("data-canvas-type", "branch");
+
+  await page.locator('[data-canvas-mode="document"]').click();
+  await expect(page.locator("#docEditorPane")).toBeVisible();
+  await page.locator("#docEditor").evaluate((editor: HTMLTextAreaElement) => {
+    editor.value = editor.value.replace(/^> .*$/m, "> 分支文档模式简介");
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#docApplyButton").click();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await expect(page.locator("#docEditor")).toHaveValue(/> 分支文档模式简介/);
+
+  await page.reload();
+  await enterStoryCanvas(page);
+  await page.locator('[data-canvas-mode="document"]').click();
+  await expect(page.locator("#docEditor")).toHaveValue(/> 分支文档模式简介/);
+});
+
+test("delete project handles dirty document before opening delete modal", async ({ page }) => {
+  async function openDeleteProjectAction() {
+    const menu = page.locator("#workspaceMenu");
+    if (await menu.isVisible()) {
+      await page.locator("#workspaceButton").click();
+    }
+    await page.locator("#workspaceButton").click();
+    const deleteButton = page.locator("[data-workspace-action='delete-project']");
+    await expect(deleteButton).toBeVisible();
+    await deleteButton.click();
+  }
+
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
+
+  await page.locator('[data-canvas-mode="document"]').click();
+  await expect(page.locator("#docEditorPane")).toBeVisible();
+  const editor = page.locator("#docEditor");
+  await expect(editor).toHaveValue(/.+/);
+
+  const dirtyLine = "> 删除前脏文档修改";
+  const dirtyMarkdown = (await editor.inputValue()).includes("> ")
+    ? (await editor.inputValue()).replace(/^> .*$/m, dirtyLine)
+    : `${await editor.inputValue()}\n${dirtyLine}\n`;
+  await editor.fill(dirtyMarkdown);
+  await editor.evaluate((node: HTMLTextAreaElement) => {
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  let cancelStep = 0;
+  const cancelHandler = async (dialog: { message: () => string; dismiss: () => Promise<void> }) => {
+    if (cancelStep === 0) {
+      expect(dialog.message()).toContain("未应用的修改");
+      await dialog.dismiss();
+      cancelStep += 1;
+      return;
+    }
+    expect(dialog.message()).toContain("放弃未应用的修改");
+    await dialog.dismiss();
+    page.off("dialog", cancelHandler);
+  };
+  page.on("dialog", cancelHandler);
+  await openDeleteProjectAction();
+
+  await expect(page.locator("#deleteProjectModal")).toBeHidden();
+  await expect(page.locator("#docEditorPane")).toBeVisible();
+  await expect(editor).toHaveValue(dirtyMarkdown);
+  await expect(page.locator("#projectNameLabel")).toHaveText("玉佩副本");
+
+  let discardStep = 0;
+  const discardHandler = async (dialog: {
+    message: () => string;
+    dismiss: () => Promise<void>;
+    accept: () => Promise<void>;
+  }) => {
+    if (discardStep === 0) {
+      expect(dialog.message()).toContain("未应用的修改");
+      await dialog.dismiss();
+      discardStep += 1;
+      return;
+    }
+    expect(dialog.message()).toContain("放弃未应用的修改");
+    await dialog.accept();
+    page.off("dialog", discardHandler);
+  };
+  page.on("dialog", discardHandler);
+  await openDeleteProjectAction();
+  await expect(page.locator("#deleteProjectModal")).toBeVisible();
+  await expect(page.locator("#deleteProjectModal")).toContainText("玉佩副本");
+
+  const unexpectedDocDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    if (dialog.message().includes("未应用的修改")) unexpectedDocDialogs.push(dialog.message());
+    void dialog.accept();
+  });
+  await page.locator("#confirmDeleteProjectButton").click();
+  expect(unexpectedDocDialogs).toEqual([]);
+
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-mode", "home");
+  await expect(page.locator("#canvasStage .hub-home-page")).toBeVisible();
+});

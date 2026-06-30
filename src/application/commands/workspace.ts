@@ -4,13 +4,15 @@ import {
   compactBranchLayout,
   normalizeBranchActBreaks
 } from "../../domain/branch-layout";
+import { requireDocumentTarget } from "../document/framework";
+import "../document/targets";
+import { linearCanvasTarget } from "../document/targets/linear-canvas";
+import { cascadeRemoveCharacterReferences } from "../entity-reference-cleanup";
 import type { ParsedCanvasDocument } from "../canvas-document";
 import type {
   ActDefinition,
   BranchCanvas,
-  LinearPlacement,
   NarrativeCanvas,
-  StoryBlock,
   WorkspaceDocument
 } from "../../domain/types";
 
@@ -68,9 +70,20 @@ export type WorkspaceCommand =
   | { type: "delete-character"; projectId: string; characterId: string }
   | { type: "delete-characters"; projectId: string; characterIds: string[] }
   | {
+      type: "apply-document";
+      target: string;
+      projectId: string;
+      projectKind?: "story" | "game";
+      canvasId: string;
+      mapId?: string;
+      templateId?: string;
+      doc: unknown;
+    }
+  | {
       type: "apply-linear-document";
       projectId: string;
       canvasId: string;
+      projectKind?: "story" | "game";
       doc: ParsedCanvasDocument;
     };
 
@@ -78,6 +91,22 @@ function projectById(document: WorkspaceDocument, projectId: string) {
   const project = document.projects.find((candidate) => candidate.id === projectId);
   if (!project) throw new Error(`作品 ${projectId} 不存在`);
   return project;
+}
+
+function gameProjectById(document: WorkspaceDocument, projectId: string) {
+  const project = document.gameProjects.find((candidate) => candidate.id === projectId);
+  if (!project) throw new Error(`游戏项目 ${projectId} 不存在`);
+  return project;
+}
+
+function projectByKind(
+  document: WorkspaceDocument,
+  projectId: string,
+  projectKind: "story" | "game" | undefined
+) {
+  return projectKind === "game"
+    ? gameProjectById(document, projectId)
+    : projectById(document, projectId);
 }
 
 function canvasById(
@@ -462,9 +491,7 @@ export function executeWorkspaceCommand(
     project.characters = project.characters.filter(
       (character) => character.id !== command.characterId
     );
-    project.storyBlocks.forEach((block) => {
-      block.characters = block.characters.filter((characterId) => characterId !== command.characterId);
-    });
+    cascadeRemoveCharacterReferences(project, [command.characterId]);
     project.updatedAt = now;
   }
 
@@ -478,101 +505,44 @@ export function executeWorkspaceCommand(
     project.characters = project.characters.filter(
       (character) => !characterIds.has(character.id)
     );
-    project.storyBlocks.forEach((block) => {
-      block.characters = block.characters.filter((characterId) => !characterIds.has(characterId));
-    });
+    cascadeRemoveCharacterReferences(project, characterIds);
     project.updatedAt = now;
   }
 
-  if (command.type === "apply-linear-document") {
-    const project = projectById(document, command.projectId);
-    const canvas = project.canvases.find((candidate) => candidate.id === command.canvasId);
-    if (!canvas) throw new Error(`画布 ${command.canvasId} 不存在`);
-    if (canvas.type !== "linear") throw new Error("只有线性画布支持文档模式回写");
-    const doc = command.doc;
-
-    project.logline = doc.logline ?? "";
-
-    doc.acts.forEach((actEntry) => {
-      const act = canvas.acts[actEntry.index];
-      if (!act) return;
-      // The document is the source of truth for an act's text: when an act block
-      // is present in the parsed document we fully sync its title/subtitle/description.
-      // Absent subtitle/description lines mean the user cleared them, so coerce to "".
-      if (actEntry.title !== undefined) act.title = actEntry.title;
-      act.subtitle = actEntry.subtitle ?? "";
-      act.description = actEntry.description ?? "";
-    });
-
-    const maxAct = canvas.acts.length - 1;
-    const nameToId = new Map(project.characters.map((character) => [character.name, character.id]));
-    const blocksById = new Map(project.storyBlocks.map((block) => [block.id, block]));
-    const placementByBlockId = new Map(
-      canvas.placements.map((placement) => [placement.blockId, placement])
-    );
-
-    const placements: LinearPlacement[] = [];
-    let newBlockCounter = 0;
-
-    doc.blocks.forEach((entry, order) => {
-      const actIndex = Math.max(0, Math.min(maxAct, entry.actIndex));
-      const characterIds: string[] = [];
-      let hasUnknownName = false;
-      entry.characterNames.forEach((name) => {
-        const id = nameToId.get(name);
-        if (id) {
-          if (!characterIds.includes(id)) characterIds.push(id);
-        } else if (name) {
-          hasUnknownName = true;
-        }
-      });
-      const characterDisplay = entry.characterNames.join("、");
-
-      let block: StoryBlock | undefined =
-        entry.id ? blocksById.get(entry.id) : undefined;
-
-      if (block) {
-        block.title = entry.title;
-        block.summary = entry.summary;
-        block.theory = entry.theory;
-        block.emotion = entry.emotion;
-        block.characters = characterIds;
-        block.notes = entry.notes;
-        if (hasUnknownName) block.characterDisplay = characterDisplay;
-        else delete block.characterDisplay;
-      } else {
-        const id = `block-${Date.now().toString(36)}-${(newBlockCounter += 1)}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}`;
-        block = {
-          id,
-          title: entry.title,
-          summary: entry.summary,
-          characters: characterIds,
-          emotion: entry.emotion,
-          theory: entry.theory,
-          notes: entry.notes
-        };
-        if (hasUnknownName) block.characterDisplay = characterDisplay;
-        project.storyBlocks.push(block);
-        blocksById.set(id, block);
+  if (command.type === "apply-document") {
+    const target = requireDocumentTarget(command.target);
+    const context: Record<string, string> = {
+      projectId: command.projectId,
+      canvasId: command.canvasId
+    };
+    if (command.projectKind) context.projectKind = command.projectKind;
+    if (command.mapId) context.mapId = command.mapId;
+    if (command.templateId) context.templateId = command.templateId;
+    if (command.target === "characters") {
+      const project = projectByKind(document, command.projectId, command.projectKind);
+      const beforeIds = new Set(project.characters.map((character) => character.id));
+      target.apply(document, context, command.doc);
+      const afterIds = new Set(project.characters.map((character) => character.id));
+      const removedCharacterIds = [...beforeIds].filter((id) => !afterIds.has(id));
+      if (removedCharacterIds.length) {
+        cascadeRemoveCharacterReferences(project, removedCharacterIds);
+        project.updatedAt = now;
       }
+    } else {
+      target.apply(document, context, command.doc);
+    }
+  }
 
-      const existingPlacement = placementByBlockId.get(block.id);
-      placements.push({
-        id:
-          existingPlacement?.id ||
-          `placement-${Date.now().toString(36)}-${order}-${Math.random().toString(36).slice(2, 8)}`,
-        blockId: block.id,
-        act: actIndex,
-        order
-      });
-    });
-
-    canvas.placements = placements;
-    ensureActCapacities(canvas);
-    canvas.updatedAt = now;
-    project.updatedAt = now;
+  if (command.type === "apply-linear-document") {
+    linearCanvasTarget.apply(
+      document,
+      {
+        projectId: command.projectId,
+        canvasId: command.canvasId,
+        projectKind: command.projectKind ?? "story"
+      },
+      command.doc
+    );
   }
 
   const validation = validateWorkspaceDocument(document);

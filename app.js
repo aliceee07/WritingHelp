@@ -2423,6 +2423,7 @@ const state = {
   view: "mid",
   canvasMode: "visual",
   docDirty: false,
+  docModeBySection: {},
   canvasFloatCollapsed: false,
   canvasFloatPosition: null,
   canvasFloatSize: null,
@@ -2915,8 +2916,19 @@ const els = {
   snapshotModal: document.querySelector("#snapshotModal"),
   snapshotList: document.querySelector("#snapshotList"),
   docEditor: document.querySelector("#docEditor"),
+  docEditorPane: document.querySelector("#docEditorPane"),
   docApplyButton: document.querySelector("#docApplyButton"),
   docRegenButton: document.querySelector("#docRegenButton"),
+  sectionDocPane: document.querySelector("#sectionDocPane"),
+  sectionDocEditor: document.querySelector("#sectionDocEditor"),
+  sectionDocEditorTitle: document.querySelector("#sectionDocEditorTitle"),
+  sectionDocHint: document.querySelector("#sectionDocHint"),
+  sectionDocApplyButton: document.querySelector("#sectionDocApplyButton"),
+  sectionDocRegenButton: document.querySelector("#sectionDocRegenButton"),
+  sectionDocPreview: document.querySelector("#sectionDocPreview"),
+  sectionDocPreviewPane: document.querySelector("#sectionDocPreviewPane"),
+  sectionDocPreviewTitle: document.querySelector("#sectionDocPreviewTitle"),
+  sectionDocMapPreview: document.querySelector("#sectionDocMapPreview"),
   canvasFloatOpenButton: document.querySelector("#canvasFloatOpenButton"),
   canvasFloatWindow: document.querySelector("#canvasFloatWindow"),
   canvasFloatBar: document.querySelector("#canvasFloatBar"),
@@ -3280,53 +3292,66 @@ function toggleSpaceCollapse(space) {
 function enterWorkbenchSection(space, itemId, target) {
   const item = hubItems(space).find((candidate) => candidate.id === itemId);
   if (!item) return;
-  state.hubSpace = space;
-  state.expandedNav.add(`${space}:${item.id}`);
-  closeDrawer();
-  if (space === "game") {
-    state.activeGameProjectId = item.id;
-    openNavigationTarget("game", target);
-  } else if (space === "story") {
-    state.activeProjectId = item.id;
-    loadActiveProject();
-    openNavigationTarget(target);
-  } else {
-    state.activeTemplateId = item.id;
-    state.workspaceMode = "workbench";
-    state.section = "templates";
-    state.templateSection = target;
-    state.activeLayer = null;
-    state.characterFilter = null;
-    render();
-  }
+  const proceed = () => {
+    state.hubSpace = space;
+    state.expandedNav.add(`${space}:${item.id}`);
+    closeDrawer();
+    if (space === "game") {
+      state.activeGameProjectId = item.id;
+      openNavigationTarget("game", target, { skipDirtyGuard: true });
+    } else if (space === "story") {
+      state.activeProjectId = item.id;
+      loadActiveProject();
+      openNavigationTarget(target, null, { skipDirtyGuard: true });
+    } else {
+      state.activeTemplateId = item.id;
+      state.workspaceMode = "workbench";
+      state.section = "templates";
+      state.templateSection = target;
+      state.activeLayer = null;
+      state.characterFilter = null;
+      render();
+    }
+  };
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
-function openHubHome(space) {
-  state.workspaceMode = "home";
-  state.hubSpace = space;
-  state.section = "home";
-  state.activeLayer = null;
-  state.characterFilter = null;
-  closeDrawer();
-  render();
+function openHubHome(space, options = {}) {
+  const proceed = () => {
+    state.workspaceMode = "home";
+    state.hubSpace = space;
+    state.section = "home";
+    state.activeLayer = null;
+    state.characterFilter = null;
+    closeDrawer();
+    render();
+  };
+  if (options.skipDirtyGuard) {
+    proceed();
+    return;
+  }
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 function openHubDetail(space, itemId) {
   const item = hubItems(space).find((candidate) => candidate.id === itemId);
   if (!item) return;
-  if (space === "game") state.activeGameProjectId = item.id;
-  if (space === "story") {
-    state.activeProjectId = item.id;
-    loadActiveProject();
-  }
-  if (space === "templates") state.activeTemplateId = item.id;
-  state.workspaceMode = "detail";
-  state.hubSpace = space;
-  state.section = "detail";
-  state.activeLayer = null;
-  state.characterFilter = null;
-  closeDrawer();
-  render();
+  const proceed = () => {
+    if (space === "game") state.activeGameProjectId = item.id;
+    if (space === "story") {
+      state.activeProjectId = item.id;
+      loadActiveProject();
+    }
+    if (space === "templates") state.activeTemplateId = item.id;
+    state.workspaceMode = "detail";
+    state.hubSpace = space;
+    state.section = "detail";
+    state.activeLayer = null;
+    state.characterFilter = null;
+    closeDrawer();
+    render();
+  };
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 function openHubWorkbench() {
@@ -3372,10 +3397,10 @@ function bindHubPageInteractions() {
   els.stage.querySelector("[data-hub-action='back-home']")?.addEventListener("click", () => openHubHome(state.hubSpace));
   els.stage.querySelector("[data-hub-action='enter-workbench']")?.addEventListener("click", openHubWorkbench);
   els.stage.querySelector("[data-template-action='apply-current']")?.addEventListener("click", () => applyCurrentTemplate());
-  els.stage.querySelector("[data-hub-action='delete-project']")?.addEventListener("click", () => {
+  els.stage.querySelector("[data-hub-action='delete-project']")?.addEventListener("click", async () => {
     const isGameProject = state.hubSpace === "game";
     const project = isGameProject ? currentGameProject() : currentProject();
-    if (project) openDeleteProjectModal(project.id, isGameProject ? "game" : "story");
+    if (project) await requestDeleteProject(project.id, isGameProject ? "game" : "story");
   });
 }
 
@@ -3383,11 +3408,13 @@ function bindHubHomePageInteractions() {
   els.stage.querySelectorAll("[data-hub-item]").forEach((button) => {
     button.addEventListener("click", () => openHubDetail(button.dataset.hubItem, button.dataset.hubItemId));
   });
-  els.stage.querySelector("[data-hub-create]")?.addEventListener("click", (event) => {
-    const space = event.currentTarget.dataset.hubCreate;
-    if (space === "game") createGameProjectAndOpen();
-    if (space === "story") openProjectModal("create");
-    if (space === "templates") createWorkspaceTemplate();
+  els.stage.querySelectorAll("[data-hub-create]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      const space = event.currentTarget.dataset.hubCreate;
+      if (space === "game") createGameProjectAndOpen();
+      if (space === "story") openProjectModal("create");
+      if (space === "templates") createWorkspaceTemplate();
+    });
   });
 }
 
@@ -3509,15 +3536,15 @@ function syncProjectChrome() {
     button.addEventListener("click", () => switchGameProject(button.dataset.gameProjectId));
   });
   els.projectList.querySelectorAll("[data-delete-project]").forEach((button) => {
-    button.addEventListener("click", (event) => {
+    button.addEventListener("click", async (event) => {
       event.stopPropagation();
-      openDeleteProjectModal(button.dataset.deleteProject);
+      await requestDeleteProject(button.dataset.deleteProject);
     });
   });
   els.projectList.querySelectorAll("[data-delete-game-project]").forEach((button) => {
-    button.addEventListener("click", (event) => {
+    button.addEventListener("click", async (event) => {
       event.stopPropagation();
-      openDeleteProjectModal(button.dataset.deleteGameProject, "game");
+      await requestDeleteProject(button.dataset.deleteGameProject, "game");
     });
   });
 }
@@ -3594,7 +3621,11 @@ function syncSectionChrome() {
   document.body.dataset.emptyCanvas = hasProject && !hasCanvas ? "true" : "false";
   document.body.dataset.canvasType = canvas?.type || "none";
   document.body.dataset.canvasMode =
-    hasCanvas && canvas?.type === "linear" && state.section === "canvas" ? state.canvasMode : "visual";
+    hasCanvas &&
+    state.section === "canvas" &&
+    (canvas?.type === "linear" || canvas?.type === "branch")
+      ? state.canvasMode
+      : "visual";
   document.querySelectorAll(".canvas-only:not(#activeFilter)").forEach((element) => {
     element.hidden = !hasCanvas || state.section !== "canvas";
   });
@@ -3655,10 +3686,390 @@ function syncSectionChrome() {
     els.sectionToolbarSubtitle.textContent = "集中整理灵感、问题与研究资料";
     els.sectionAddButton.querySelector("span").textContent = "新建笔记";
   }
+  syncTextDocumentChrome();
+}
+
+function isStoryCanvasDocumentMode(canvas = currentCanvas()) {
+  return (
+    state.section === "canvas" &&
+    (canvas?.type === "linear" || canvas?.type === "branch") &&
+    state.canvasMode === "document"
+  );
 }
 
 function isLinearDocumentCanvasMode(canvas = currentCanvas()) {
-  return state.section === "canvas" && canvas?.type === "linear" && state.canvasMode === "document";
+  return isStoryCanvasDocumentMode(canvas) && canvas?.type === "linear";
+}
+
+function getCanvasDocumentTargetKind(canvas = currentCanvas()) {
+  if (!canvas) return null;
+  if (canvas.type === "linear") return "linear-canvas";
+  if (canvas.type === "branch") return "branch-canvas";
+  return null;
+}
+
+function getGameStoryDocumentTargetKind(project = currentGameProject()) {
+  const canvas = activeGameCanvas(project);
+  if (!canvas) return null;
+  if (canvas.type === "linear") return "linear-canvas";
+  if (canvas.type === "branch") return "branch-canvas";
+  return null;
+}
+
+const TEXT_DOCUMENT_TARGET_KINDS = {
+  characters: "characters",
+  notes: "notes",
+  "game:base": "world",
+  "game:map": "map",
+  "game:characters": "characters",
+  "game:story": "linear-canvas",
+  templates: "template"
+};
+
+const SECTION_DOC_HINTS = {
+  characters: "每角色用 ## 标题 + 字段行；保留隐藏的 <!--char:ID--> 标记以便精准回写。",
+  notes: "每条笔记用 ## 标题 + 分类字段 + 正文；已有条目保留 <!--note:ID--> 标记，新增条目可省略标记。",
+  "game:base": "世界观概述、历史概述、纪元与事件按 Markdown 结构编写；已有条目保留 <!--era:ID--> / <!--event:ID--> 标记，新增可省略。",
+  "game:map": "每点位用 ## 名称 + 类型/关联字段 + 说明；保留 <!--point:ID--> 标记。坐标与矢量绘图留在可视化模式编辑。下方预览反映已应用数据，文本改动需点「应用」后刷新。",
+  "game:characters":
+    "每人物用 ## 标题 + 字段行；保留隐藏的 <!--char:ID--> 标记以便精准回写。删除人物会清理剧情条目与地图点引用。",
+  "game:story":
+    "线性画板：复用 ACT/剧情块 Markdown。分支画板：使用 ## 分支图、引用键（@key）、## 连线、## 幕分割线与 ## 路线选择。从文档删除节点/边仅影响当前画板，不会删除剧情块库。",
+  templates:
+    "多模板模式用 # 模板 标题与各 ## 小节；单模板内容模式直接编辑正文。已有条目保留 <!--template:ID--> 标记。"
+};
+
+function isGameStoryDocumentEligible(project = currentGameProject()) {
+  if (state.section !== "game" || normalizeGameSection() !== "story") return false;
+  const canvas = activeGameCanvas(project);
+  return Boolean(canvas && (canvas.type === "linear" || canvas.type === "branch"));
+}
+
+function getTextDocumentSectionKey() {
+  if (state.workspaceMode !== "workbench") return null;
+  if (state.section === "characters") return "characters";
+  if (state.section === "notes") return "notes";
+  if (state.section === "game" && normalizeGameSection() === "base") return "game:base";
+  if (state.section === "game" && normalizeGameSection() === "map") return "game:map";
+  if (state.section === "game" && normalizeGameSection() === "characters") return "game:characters";
+  if (state.section === "game" && normalizeGameSection() === "story" && isGameStoryDocumentEligible()) {
+    return "game:story";
+  }
+  if (state.section === "templates" && currentTemplate()) return "templates";
+  return null;
+}
+
+function getSectionDocMode(sectionKey = getTextDocumentSectionKey()) {
+  if (!sectionKey) return "visual";
+  return state.docModeBySection[sectionKey] || "visual";
+}
+
+function setSectionDocMode(sectionKey, mode) {
+  if (!sectionKey) return;
+  state.docModeBySection[sectionKey] = mode;
+}
+
+function isTextSectionDocumentMode() {
+  const sectionKey = getTextDocumentSectionKey();
+  return Boolean(sectionKey) && getSectionDocMode(sectionKey) === "document";
+}
+
+function getDocumentTargetKind(sectionKey = getTextDocumentSectionKey()) {
+  if (sectionKey === "game:story") return getGameStoryDocumentTargetKind();
+  return sectionKey ? TEXT_DOCUMENT_TARGET_KINDS[sectionKey] : null;
+}
+
+function buildTextDocumentContext(sectionKey = getTextDocumentSectionKey()) {
+  if (!sectionKey) return null;
+  const workspace = currentWorkspaceDocument();
+  if (sectionKey === "game:base") {
+    const project = currentGameProject();
+    return project ? { workspace, projectId: project.id } : null;
+  }
+  if (sectionKey === "game:map") {
+    const project = currentGameProject();
+    const map = currentGameMap(project);
+    return project && map ? { workspace, projectId: project.id, mapId: map.id } : null;
+  }
+  if (sectionKey === "game:characters") {
+    const project = currentGameProject();
+    return project ? { workspace, projectId: project.id, projectKind: "game" } : null;
+  }
+  if (sectionKey === "game:story") {
+    const project = currentGameProject();
+    const canvas = activeGameCanvas(project);
+    if (!project || !canvas || (canvas.type !== "linear" && canvas.type !== "branch")) return null;
+    return {
+      workspace,
+      projectId: project.id,
+      canvasId: canvas.id,
+      projectKind: "game"
+    };
+  }
+  if (sectionKey === "templates") {
+    const template = currentTemplate();
+    if (!template) return null;
+    if (state.templateSection === "content") {
+      return { workspace, templateId: template.id };
+    }
+    return { workspace };
+  }
+  const project = currentProject();
+  return project ? { workspace, projectId: project.id, projectKind: "story" } : null;
+}
+
+function updateSectionDocMapPreview() {
+  if (!els.sectionDocMapPreview) return;
+  const project = currentGameProject();
+  const map = currentGameMap(project);
+  if (!map || getTextDocumentSectionKey() !== "game:map") {
+    els.sectionDocMapPreview.hidden = true;
+    els.sectionDocMapPreview.innerHTML = "";
+    return;
+  }
+  els.sectionDocMapPreview.hidden = false;
+  els.sectionDocMapPreview.innerHTML = renderGameMapPreview(map);
+}
+
+let sectionDocPreviewDebounceTimer = null;
+const SECTION_DOC_PREVIEW_DEBOUNCE_MS = 150;
+
+function clearSectionDocPreviewDebounce() {
+  if (sectionDocPreviewDebounceTimer !== null) {
+    clearTimeout(sectionDocPreviewDebounceTimer);
+    sectionDocPreviewDebounceTimer = null;
+  }
+}
+
+function scheduleSectionDocPreviewUpdate() {
+  clearSectionDocPreviewDebounce();
+  sectionDocPreviewDebounceTimer = setTimeout(() => {
+    sectionDocPreviewDebounceTimer = null;
+    if (!isTextSectionDocumentMode()) return;
+    updateSectionDocPreview();
+  }, SECTION_DOC_PREVIEW_DEBOUNCE_MS);
+}
+
+function focusTextareaErrorLine(textarea, lineNumber) {
+  if (!textarea || typeof lineNumber !== "number" || lineNumber < 1) return;
+  const lines = textarea.value.split("\n");
+  const lineIndex = Math.min(lineNumber - 1, lines.length - 1);
+  if (lineIndex < 0) return;
+  let charOffset = 0;
+  for (let i = 0; i < lineIndex; i++) {
+    charOffset += lines[i].length + 1;
+  }
+  textarea.focus();
+  textarea.setSelectionRange(charOffset, charOffset);
+  const style = window.getComputedStyle(textarea);
+  const lineHeight = parseFloat(style.lineHeight);
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+  if (Number.isFinite(lineHeight) && lineHeight > 0) {
+    const scrollTarget = lineIndex * lineHeight + paddingTop - textarea.clientHeight * 0.3;
+    textarea.scrollTop = Math.max(0, scrollTarget);
+  }
+}
+
+function updateSectionDocPreview() {
+  const sectionKey = getTextDocumentSectionKey();
+  const isMapPreview = sectionKey === "game:map";
+  if (els.sectionDocPreview) els.sectionDocPreview.hidden = isMapPreview;
+  if (isMapPreview) {
+    updateSectionDocMapPreview();
+  } else if (els.sectionDocMapPreview) {
+    els.sectionDocMapPreview.hidden = true;
+    els.sectionDocMapPreview.innerHTML = "";
+  }
+  if (!isMapPreview && els.sectionDocPreview && els.sectionDocEditor) {
+    els.sectionDocPreview.innerHTML = window.actCanvasRuntime.renderMarkdownPreview(
+      els.sectionDocEditor.value
+    );
+  }
+  if (els.sectionDocPreviewTitle) {
+    els.sectionDocPreviewTitle.textContent = isMapPreview ? "已应用预览" : "阅读预览";
+  }
+}
+
+function syncTextDocumentEditorContent() {
+  const sectionKey = getTextDocumentSectionKey();
+  const editor = els.sectionDocEditor;
+  if (!sectionKey || !editor || !isTextSectionDocumentMode()) return;
+  if (editor.matches(":focus") || state.docDirty) return;
+  const kind = getDocumentTargetKind(sectionKey);
+  const ctx = buildTextDocumentContext(sectionKey);
+  if (!kind || !ctx) return;
+  editor.value = window.actCanvasRuntime.serializeDocument(kind, ctx);
+  updateSectionDocPreview();
+}
+
+function syncTextDocumentChrome() {
+  clearSectionDocPreviewDebounce();
+  const sectionKey = getTextDocumentSectionKey();
+  const storySection = sectionKey === "characters" || sectionKey === "notes";
+  const gameBaseSection = sectionKey === "game:base";
+  const gameMapSection = sectionKey === "game:map";
+  const gameCharactersSection = sectionKey === "game:characters";
+  const gameStorySection = sectionKey === "game:story";
+  const templateDocSection = sectionKey === "templates";
+  const showStorySwitcher = storySection && Boolean(currentProject());
+  const showGameSwitcher = gameBaseSection && Boolean(currentGameProject());
+  const showGameMapSwitcher = gameMapSection && Boolean(currentGameProject());
+  const showGameCharactersSwitcher = gameCharactersSection && Boolean(currentGameProject());
+  const showGameStorySwitcher = gameStorySection && isGameStoryDocumentEligible();
+  const showTemplateSwitcher = templateDocSection && Boolean(currentTemplate());
+  document.querySelectorAll(".section-doc-capable").forEach((element) => {
+    element.hidden = !showStorySwitcher;
+  });
+  document.querySelectorAll(".game-base-doc-capable").forEach((element) => {
+    element.hidden = !showGameSwitcher;
+  });
+  document.querySelectorAll(".game-map-doc-capable").forEach((element) => {
+    element.hidden = !showGameMapSwitcher;
+  });
+  document.querySelectorAll(".game-characters-doc-capable").forEach((element) => {
+    element.hidden = !showGameCharactersSwitcher;
+  });
+  document.querySelectorAll(".game-story-doc-capable").forEach((element) => {
+    element.hidden = !showGameStorySwitcher;
+  });
+  document.querySelectorAll(".template-doc-capable").forEach((element) => {
+    element.hidden = !showTemplateSwitcher;
+  });
+  const activeMode = getSectionDocMode(sectionKey);
+  document.querySelectorAll("[data-section-mode]").forEach((button) => {
+    const inScope =
+      (button.closest(".section-doc-capable") && showStorySwitcher) ||
+      (button.closest(".game-base-doc-capable") && showGameSwitcher) ||
+      (button.closest(".game-map-doc-capable") && showGameMapSwitcher) ||
+      (button.closest(".game-characters-doc-capable") && showGameCharactersSwitcher) ||
+      (button.closest(".game-story-doc-capable") && showGameStorySwitcher) ||
+      (button.closest(".template-doc-capable") && showTemplateSwitcher);
+    if (!inScope) return;
+    button.classList.toggle("active", button.dataset.sectionMode === activeMode);
+  });
+  document.body.dataset.sectionDocMode = isTextSectionDocumentMode() ? "document" : "visual";
+  document.body.dataset.sectionDocKey = sectionKey || "none";
+  if (els.sectionDocPane) els.sectionDocPane.hidden = !isTextSectionDocumentMode();
+  if (els.sectionDocEditorTitle) {
+    const titles = {
+      characters: "角色文档",
+      notes: "笔记文档",
+      "game:base": "世界观文档",
+      "game:map": "地图文档",
+      "game:characters": "人物文档",
+      "game:story": "剧情文档",
+      templates: state.templateSection === "content" ? "模板内容文档" : "模板文档"
+    };
+    els.sectionDocEditorTitle.textContent = titles[sectionKey] || "文档编辑";
+  }
+  if (els.sectionDocHint) {
+    els.sectionDocHint.textContent =
+      SECTION_DOC_HINTS[sectionKey] ||
+      "编辑完成后点击「应用」写回数据；解析失败时会提示行号且不会修改任何内容。";
+  }
+  syncTextDocumentEditorContent();
+}
+
+function isAnyDocumentModeActive() {
+  return isStoryCanvasDocumentMode() || isTextSectionDocumentMode();
+}
+
+async function applyActiveDocumentFromEditor() {
+  if (isStoryCanvasDocumentMode()) return applyCanvasDocumentFromEditor();
+  if (isTextSectionDocumentMode()) return applySectionDocumentFromEditor();
+  return true;
+}
+
+async function confirmDocumentDirtyBeforeSwitch(proceed) {
+  if (!state.docDirty || !isAnyDocumentModeActive()) {
+    proceed();
+    return;
+  }
+  const shouldApply = window.confirm("当前文档有未应用的修改。确定应用后再切换吗？");
+  if (shouldApply) {
+    if (!(await applyActiveDocumentFromEditor())) return;
+    proceed();
+    return;
+  }
+  if (!window.confirm("放弃未应用的修改并继续切换？")) return;
+  state.docDirty = false;
+  proceed();
+}
+
+async function applySectionDocumentFromEditor() {
+  const sectionKey = getTextDocumentSectionKey();
+  if (!sectionKey || !els.sectionDocEditor) return false;
+  const kind = getDocumentTargetKind(sectionKey);
+  const ctx = buildTextDocumentContext(sectionKey);
+  if (!kind || !ctx) return false;
+  const md = els.sectionDocEditor.value;
+  const { workspace: _workspace, ...parseContext } = ctx;
+  const { doc, issues } = window.actCanvasRuntime.parseDocument(kind, md, parseContext);
+  if (issues && issues.length) {
+    showToast(`文档解析失败（第 ${issues[0].line} 行）：${issues[0].message}`);
+    focusTextareaErrorLine(els.sectionDocEditor, issues[0].line);
+    return false;
+  }
+  let deletionPreview;
+  try {
+    deletionPreview = window.actCanvasRuntime.previewDocumentDeletions(
+      kind,
+      currentWorkspaceDocument(),
+      ctx,
+      doc
+    );
+  } catch (error) {
+    showToast(`无法预估删除影响：${error.message || "数据异常"}`);
+    return false;
+  }
+  if (deletionPreview.totalCount > 0) {
+    let message = `应用将删除 ${deletionPreview.totalCount} 条实体，是否继续？`;
+    const impact = deletionPreview.characterReferenceImpact;
+    if (impact && impact.storyBlockReferenceCount > 0) {
+      message += `\n将从 ${impact.storyBlockCount} 个剧情块移除 ${impact.storyBlockReferenceCount} 处角色引用。`;
+    }
+    if (impact && impact.mapPointReferenceCount > 0) {
+      message += `\n将从 ${impact.mapPointCount} 个地图点移除 ${impact.mapPointReferenceCount} 处人物引用。`;
+    }
+    if (deletionPreview.pointIds?.length > 0) {
+      message += `\n将删除 ${deletionPreview.pointIds.length} 个地图点位。`;
+    }
+    if (deletionPreview.templateIds?.length > 0) {
+      message += `\n将删除 ${deletionPreview.templateIds.length} 个模板。`;
+    }
+    if (deletionPreview.nodeIds?.length > 0) {
+      message += `\n将从当前画板移除 ${deletionPreview.nodeIds.length} 个分支节点（不删除共享剧情块）。`;
+    }
+    if (deletionPreview.edgeIds?.length > 0) {
+      message += `\n将移除 ${deletionPreview.edgeIds.length} 条连线。`;
+    }
+    if (!window.confirm(message)) return false;
+    const snapshotCreated = await createRecoverySnapshot("文档模式删除前");
+    if (!snapshotCreated) return false;
+  }
+  pushHistory();
+  try {
+    const command = {
+      type: "apply-document",
+      target: kind,
+      projectId: ctx.projectId || "",
+      canvasId: ctx.canvasId || "",
+      doc
+    };
+    if (ctx.mapId) command.mapId = ctx.mapId;
+    if (ctx.templateId) command.templateId = ctx.templateId;
+    if (ctx.projectKind) command.projectKind = ctx.projectKind;
+    executeWorkspaceCommand(command);
+  } catch (error) {
+    state.history.pop();
+    showToast(`应用失败：${error.message || "数据无效"}`);
+    return false;
+  }
+  loadActiveProject();
+  state.docDirty = false;
+  render();
+  showToast("已应用到数据");
+  return true;
 }
 
 function clampCanvasFloatPosition(position, size) {
@@ -3763,6 +4174,7 @@ function render() {
   if (state.section === "game") {
     els.viewTitle.textContent = gameSectionLabels[normalizeGameSection()];
     els.stage.style.transform = "none";
+    syncTextDocumentChrome();
     renderGamePage();
     renderMinimap();
     renderCompletion();
@@ -3801,8 +4213,8 @@ function render() {
   els.stage.style.transform = state.section === "canvas" ? `scale(${state.zoom})` : "none";
   els.zoomValue.textContent = `${Math.round(state.zoom * 100)}%`;
   const activeCanvas = currentCanvas();
-  const renderLinearAsDocumentMid = isLinearDocumentCanvasMode(activeCanvas);
-  const activeView = renderLinearAsDocumentMid ? "mid" : state.view;
+  const renderCanvasAsDocumentMid = isStoryCanvasDocumentMode(activeCanvas);
+  const activeView = renderCanvasAsDocumentMid ? "mid" : state.view;
   document.querySelectorAll("[data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === activeView);
   });
@@ -3810,12 +4222,16 @@ function render() {
     button.classList.toggle(
       "active",
       button.dataset.canvasMode ===
-        (state.section === "canvas" && activeCanvas?.type === "linear" ? state.canvasMode : "visual")
+        (state.section === "canvas" &&
+        activeCanvas &&
+        (activeCanvas.type === "linear" || activeCanvas.type === "branch")
+          ? state.canvasMode
+          : "visual")
     );
   });
   const docEditorPane = els.docEditorPane || document.querySelector("#docEditorPane");
-  if (docEditorPane) docEditorPane.hidden = !renderLinearAsDocumentMid;
-  applyCanvasFloatWindowState(renderLinearAsDocumentMid);
+  if (docEditorPane) docEditorPane.hidden = !renderCanvasAsDocumentMid;
+  applyCanvasFloatWindowState(renderCanvasAsDocumentMid);
 
   const titles = {
     canvas:
@@ -3831,9 +4247,23 @@ function render() {
   els.viewTitle.textContent = titles[state.section];
 
   if (state.section === "canvas") {
-    if (activeCanvas.type === "branch") renderBranchCanvas();
-    else {
-      if (renderLinearAsDocumentMid) {
+    if (activeCanvas.type === "branch") {
+      if (renderCanvasAsDocumentMid) {
+        const editor = els.docEditor || document.querySelector("#docEditor");
+        const targetKind = getCanvasDocumentTargetKind(activeCanvas);
+        const project = currentProject();
+        if (editor && targetKind && project && !editor.matches(":focus") && !state.docDirty) {
+          editor.value = window.actCanvasRuntime.serializeDocument(targetKind, {
+            workspace: currentWorkspaceDocument(),
+            projectId: project.id,
+            canvasId: activeCanvas.id,
+            projectKind: "story"
+          });
+        }
+      }
+      renderBranchCanvas();
+    } else {
+      if (renderCanvasAsDocumentMid) {
         const editor = els.docEditor || document.querySelector("#docEditor");
         if (editor && !editor.matches(":focus") && !state.docDirty) {
           editor.value = window.actCanvasRuntime.serializeLinearCanvasDocument(
@@ -3847,10 +4277,17 @@ function render() {
       if (activeView === "micro") renderMicro();
     }
   }
-  if (state.section === "blocks") renderBlocksPage();
-  if (state.section === "characters") renderCharactersPage();
-  if (state.section === "notes") renderNotesPage();
+  if (state.section === "blocks") {
+    if (!isTextSectionDocumentMode()) renderBlocksPage();
+  }
+  if (state.section === "characters") {
+    if (!isTextSectionDocumentMode()) renderCharactersPage();
+  }
+  if (state.section === "notes") {
+    if (!isTextSectionDocumentMode()) renderNotesPage();
+  }
   if (state.section === "ai") renderAiPage();
+  syncTextDocumentChrome();
 
   renderMinimap();
   renderCompletion();
@@ -4227,6 +4664,12 @@ function renderGamePage() {
     story: renderGameStorySection(project, activeCanvas, orderedBlocks)
   }[sectionKey];
 
+  if (isTextSectionDocumentMode() && (sectionKey === "base" || sectionKey === "map" || sectionKey === "characters" || sectionKey === "story")) {
+    els.stage.innerHTML = `<div class="section-page game-page section-doc-placeholder"></div>`;
+    bindGamePageInteractions();
+    return;
+  }
+
   els.stage.innerHTML = `
     <div class="section-page game-page">
       <header class="section-page-header game-page-header">
@@ -4292,6 +4735,7 @@ function renderHubHomePage() {
   const label = hubSpaceLabel(space);
   const items = hubItems(space);
   const isTemplate = space === "templates";
+  const createLabel = isTemplate ? "新建模板" : space === "game" ? "新建游戏文案" : "新建戏剧作品";
   els.stage.innerHTML = `
     <div class="section-page hub-home-page">
       <header class="section-page-header hub-home-header">
@@ -4302,7 +4746,7 @@ function renderHubHomePage() {
         </div>
         <button class="primary-button" data-hub-create="${space}">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-          ${isTemplate ? "新建模板" : space === "game" ? "新建游戏文案" : "新建戏剧作品"}
+          ${createLabel}
         </button>
       </header>
       <div class="hub-card-grid">
@@ -4317,10 +4761,10 @@ function renderHubHomePage() {
             <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
           </button>
         `).join("") : `
-          <div class="hub-empty-card">
-            <span>＋</span><strong>这里还没有${isTemplate ? "模板" : "作品"}</strong>
-            <small>从右上角创建第一份${isTemplate ? "可复用资料" : "创作内容"}。</small>
-          </div>
+          <button type="button" class="hub-empty-card" data-hub-create="${space}" aria-label="${createLabel}">
+            <span aria-hidden="true">＋</span><strong>这里还没有${isTemplate ? "模板" : "作品"}</strong>
+            <small>点击这里创建第一份${isTemplate ? "可复用资料" : "创作内容"}。</small>
+          </button>
         `}
       </div>
     </div>
@@ -4386,6 +4830,11 @@ function renderTemplateWorkspacePage() {
     state.section = "home";
     state.hubSpace = "templates";
     renderHubHomePage();
+    return;
+  }
+  if (isTextSectionDocumentMode()) {
+    els.stage.innerHTML = `<div class="section-page template-workspace-page section-doc-placeholder"></div>`;
+    bindTemplateWorkspaceInteractions();
     return;
   }
   const contentSection = state.templateSection === "content";
@@ -5072,13 +5521,16 @@ function switchGameStoryboard(canvasId) {
   if (canvasId === project.activeCanvasId) return;
   const canvas = project.canvases.find((item) => item.id === canvasId);
   if (!canvas) return;
-  persistState();
-  project.activeCanvasId = canvas.id;
-  state.activeGameMapPointId = null;
-  closeDrawer();
-  touchGameProject(project);
-  render();
-  showToast(`已切换到剧情画板《${canvas.name || "未命名画板"}》`);
+  const proceed = () => {
+    persistState();
+    project.activeCanvasId = canvas.id;
+    state.activeGameMapPointId = null;
+    closeDrawer();
+    touchGameProject(project);
+    render();
+    showToast(`已切换到剧情画板《${canvas.name || "未命名画板"}》`);
+  };
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 function addGameStoryboard() {
@@ -7683,6 +8135,11 @@ function extractSelectedPath() {
   showToast(`已提取为线性画布《${canvas.name}》`);
 }
 
+async function requestDeleteProject(projectId, kind = "story") {
+  if (blockAiTaskAction()) return;
+  await confirmDocumentDirtyBeforeSwitch(() => openDeleteProjectModal(projectId, kind));
+}
+
 function openDeleteProjectModal(projectId, kind = "story") {
   if (blockAiTaskAction()) return;
   const isGameProject = kind === "game";
@@ -7724,7 +8181,7 @@ async function deleteProject() {
   closeDeleteProjectModal();
   // 删除后回到对应空间的创作主页，保证 workspaceMode/section/hubSpace 三态一致，
   // 避免从详情页删除后停留在已失效项目的详情/工作台导致界面错乱。
-  openHubHome(isGameProject ? "game" : "story");
+  openHubHome(isGameProject ? "game" : "story", { skipDirtyGuard: true });
   if (isGameProject) {
     showToast(
       state.gameProjects.length
@@ -7790,19 +8247,22 @@ function switchProject(projectId) {
     els.projectMenu.hidden = true;
     return;
   }
-  persistState();
-  state.activeProjectId = projectId;
-  loadActiveProject();
-  state.hubSpace = "story";
-  state.workspaceMode = "detail";
-  state.section = "detail";
-  state.activeLayer = null;
-  state.characterFilter = null;
-  els.projectMenu.hidden = true;
-  els.activeFilter.hidden = true;
-  closeDrawer();
-  render();
-  showToast(`已切换到《${currentProject().name}》`);
+  const proceed = () => {
+    persistState();
+    state.activeProjectId = projectId;
+    loadActiveProject();
+    state.hubSpace = "story";
+    state.workspaceMode = "detail";
+    state.section = "detail";
+    state.activeLayer = null;
+    state.characterFilter = null;
+    els.projectMenu.hidden = true;
+    els.activeFilter.hidden = true;
+    closeDrawer();
+    render();
+    showToast(`已切换到《${currentProject().name}》`);
+  };
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 function switchGameProject(projectId) {
@@ -7810,19 +8270,22 @@ function switchGameProject(projectId) {
     els.projectMenu.hidden = true;
     return;
   }
-  persistState();
-  state.activeGameProjectId = projectId;
-  state.hubSpace = "game";
-  state.workspaceMode = "detail";
-  state.section = "detail";
-  state.activeLayer = null;
-  state.characterFilter = null;
-  state.activeGameMapPointId = null;
-  els.projectMenu.hidden = true;
-  els.activeFilter.hidden = true;
-  closeDrawer();
-  render();
-  showToast(`已切换到《${currentGameProject()?.name || "未命名游戏文案"}》`);
+  const proceed = () => {
+    persistState();
+    state.activeGameProjectId = projectId;
+    state.hubSpace = "game";
+    state.workspaceMode = "detail";
+    state.section = "detail";
+    state.activeLayer = null;
+    state.characterFilter = null;
+    state.activeGameMapPointId = null;
+    els.projectMenu.hidden = true;
+    els.activeFilter.hidden = true;
+    closeDrawer();
+    render();
+    showToast(`已切换到《${currentGameProject()?.name || "未命名游戏文案"}》`);
+  };
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 function safeFilenamePart(value) {
@@ -8631,38 +9094,52 @@ function redo() {
 // 统一的工作台入口：同步 workspaceMode / hubSpace / section（三态一致），
 // 避免散落各处只设 section 导致侧栏整段消失或进不去画布。
 function enterWorkbench(space, target, options = {}) {
-  state.workspaceMode = "workbench";
-  state.hubSpace = space === "game" || space === "templates" ? space : "story";
-  if (space === "game") {
-    state.section = "game";
-    state.gameSection = target || normalizeGameSection();
-  } else if (space === "templates") {
-    state.section = "templates";
-    state.templateSection = target || "overview";
-  } else {
-    state.section = target || "canvas";
-    if (state.section === "canvas") state.view = options.view || "mid";
+  const proceed = () => {
+    state.workspaceMode = "workbench";
+    state.hubSpace = space === "game" || space === "templates" ? space : "story";
+    if (space === "game") {
+      state.section = "game";
+      state.gameSection = target || normalizeGameSection();
+    } else if (space === "templates") {
+      state.section = "templates";
+      state.templateSection = target || "overview";
+    } else {
+      state.section = target || "canvas";
+      if (state.section === "canvas") state.view = options.view || "mid";
+    }
+    if (!options.keepLayer) {
+      state.activeLayer = null;
+      state.characterFilter = null;
+    }
+    if (!options.skipRender) render();
+  };
+  if (options.skipDirtyGuard) {
+    proceed();
+    return;
   }
-  if (!options.keepLayer) {
-    state.activeLayer = null;
-    state.characterFilter = null;
-  }
-  if (!options.skipRender) render();
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
-function openNavigationTarget(section, gameSection = null) {
-  if (state.bulkSelectionSection !== section) {
-    state.bulkSelectionSection = null;
-    state.selectedBlockIds = [];
-    state.selectedCharacterIds = [];
+function openNavigationTarget(section, gameSection = null, options = {}) {
+  const proceed = () => {
+    if (state.bulkSelectionSection !== section) {
+      state.bulkSelectionSection = null;
+      state.selectedBlockIds = [];
+      state.selectedCharacterIds = [];
+    }
+    els.activeFilter.hidden = true;
+    els.projectMenu.hidden = true;
+    els.workspaceMenu.hidden = true;
+    els.viewport.scrollTo({ left: 0, top: 0 });
+    if (section === "game") enterWorkbench("game", gameSection, { skipDirtyGuard: true });
+    else if (section === "templates") enterWorkbench("templates", state.templateSection, { skipDirtyGuard: true });
+    else enterWorkbench("story", section, { skipDirtyGuard: true });
+  };
+  if (options.skipDirtyGuard) {
+    proceed();
+    return;
   }
-  els.activeFilter.hidden = true;
-  els.projectMenu.hidden = true;
-  els.workspaceMenu.hidden = true;
-  els.viewport.scrollTo({ left: 0, top: 0 });
-  if (section === "game") enterWorkbench("game", gameSection);
-  else if (section === "templates") enterWorkbench("templates", state.templateSection);
-  else enterWorkbench("story", section);
+  confirmDocumentDirtyBeforeSwitch(proceed);
 }
 
 document.querySelector(".main-nav").addEventListener("click", (event) => {
@@ -8758,8 +9235,8 @@ document.querySelectorAll("[data-workspace-action]").forEach((button) => {
     if (action === "new-project") openProjectModal("create");
     if (action === "new-game-project") createGameProjectAndOpen();
     if (action === "delete-project") {
-      if (isGameWorkspaceActive() && currentGameProject()) openDeleteProjectModal(currentGameProject().id, "game");
-      else if (currentProject()) openDeleteProjectModal(currentProject().id);
+      if (isGameWorkspaceActive() && currentGameProject()) void requestDeleteProject(currentGameProject().id, "game");
+      else if (currentProject()) void requestDeleteProject(currentProject().id);
     }
     if (action === "export-manuscript") exportStoryManuscript();
     if (action === "export") exportWorkspace();
@@ -8904,9 +9381,28 @@ document.querySelectorAll("[data-canvas-mode]").forEach((button) => {
   button.addEventListener("click", () => {
     const nextMode = button.dataset.canvasMode;
     if (nextMode !== "visual" && nextMode !== "document") return;
-    state.canvasMode = nextMode;
-    state.docDirty = false;
-    render();
+    const proceed = () => {
+      state.canvasMode = nextMode;
+      state.docDirty = false;
+      render();
+    };
+    if (nextMode === state.canvasMode) return;
+    confirmDocumentDirtyBeforeSwitch(proceed);
+  });
+});
+
+document.querySelectorAll("[data-section-mode]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const nextMode = button.dataset.sectionMode;
+    if (nextMode !== "visual" && nextMode !== "document") return;
+    const sectionKey = getTextDocumentSectionKey();
+    if (!sectionKey || getSectionDocMode(sectionKey) === nextMode) return;
+    const proceed = () => {
+      setSectionDocMode(sectionKey, nextMode);
+      state.docDirty = false;
+      render();
+    };
+    confirmDocumentDirtyBeforeSwitch(proceed);
   });
 });
 
@@ -8967,37 +9463,81 @@ els.characterPicker.addEventListener("click", (event) => {
 
 els.emotionRange.addEventListener("input", () => updateEmotionValue(els.emotionRange.value));
 
-function applyLinearDocumentFromEditor() {
+async function applyCanvasDocumentFromEditor() {
   const project = currentProject();
   const canvas = currentCanvas();
-  if (!els.docEditor || !project || !canvas || canvas.type !== "linear" || state.section !== "canvas") return;
-  const md = els.docEditor.value;
-  const { doc, issues } = window.actCanvasRuntime.parseLinearCanvasDocument(md);
-  if (issues && issues.length) {
-    showToast(`文档解析失败：${issues[0].message}`);
-    return;
+  if (!els.docEditor || !project || !canvas || state.section !== "canvas") {
+    return false;
   }
+  if (canvas.type !== "linear" && canvas.type !== "branch") return false;
+  if (state.canvasMode !== "document") return false;
+
+  const targetKind = getCanvasDocumentTargetKind(canvas);
+  if (!targetKind) return false;
+
+  const md = els.docEditor.value;
+  const context = { projectId: project.id, canvasId: canvas.id, projectKind: "story" };
+  const { doc, issues } = window.actCanvasRuntime.parseDocument(targetKind, md, context);
+  if (issues && issues.length) {
+    showToast(`文档解析失败（第 ${issues[0].line} 行）：${issues[0].message}`);
+    focusTextareaErrorLine(els.docEditor, issues[0].line);
+    return false;
+  }
+
+  if (targetKind === "branch-canvas") {
+    let deletionPreview;
+    try {
+      deletionPreview = window.actCanvasRuntime.previewDocumentDeletions(
+        targetKind,
+        currentWorkspaceDocument(),
+        context,
+        doc
+      );
+    } catch (error) {
+      showToast(`无法预估删除影响：${error.message || "数据异常"}`);
+      return false;
+    }
+    if (deletionPreview.totalCount > 0) {
+      const message = `应用将从当前画布移除 ${deletionPreview.nodeIds.length} 个节点与 ${deletionPreview.edgeIds.length} 条连线，不会删除共享剧情块。是否继续？`;
+      if (!window.confirm(message)) return false;
+      const snapshotCreated = await createRecoverySnapshot("分支文档模式删除前");
+      if (!snapshotCreated) return false;
+    }
+  }
+
   pushHistory();
   try {
     executeWorkspaceCommand({
-      type: "apply-linear-document",
+      type: "apply-document",
+      target: targetKind,
       projectId: project.id,
       canvasId: canvas.id,
+      projectKind: "story",
       doc
     });
   } catch (error) {
     state.history.pop();
     showToast(`应用失败：${error.message || "数据无效"}`);
-    return;
+    return false;
   }
   loadActiveCanvas();
   state.docDirty = false;
   render();
   showToast("已应用到画布");
+  return true;
+}
+
+function applyLinearDocumentFromEditor() {
+  return applyCanvasDocumentFromEditor();
 }
 
 els.docEditor?.addEventListener("input", () => {
   state.docDirty = true;
+});
+
+els.sectionDocEditor?.addEventListener("input", () => {
+  state.docDirty = true;
+  scheduleSectionDocPreviewUpdate();
 });
 
 els.docRegenButton?.addEventListener("click", () => {
@@ -9011,12 +9551,34 @@ els.docRegenButton?.addEventListener("click", () => {
   render();
 });
 
+els.sectionDocRegenButton?.addEventListener("click", () => {
+  if (
+    state.docDirty &&
+    !window.confirm("当前文档有未应用的修改，重新生成会覆盖这些内容。确定继续吗？")
+  ) {
+    return;
+  }
+  state.docDirty = false;
+  render();
+});
+
 els.docApplyButton?.addEventListener("click", applyLinearDocumentFromEditor);
+
+els.sectionDocApplyButton?.addEventListener("click", () => {
+  applySectionDocumentFromEditor();
+});
 
 els.docEditor?.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     applyLinearDocumentFromEditor();
+  }
+});
+
+els.sectionDocEditor?.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    applySectionDocumentFromEditor();
   }
 });
 

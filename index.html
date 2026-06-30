@@ -214,7 +214,7 @@
             <button data-view="micro">聚焦</button>
           </div>
           <div class="toolbar-divider canvas-only linear-only"></div>
-          <div class="view-switcher canvas-mode-switcher canvas-only linear-only" role="tablist" aria-label="画布模式">
+          <div class="view-switcher canvas-mode-switcher canvas-only" role="tablist" aria-label="画布模式">
             <button class="active" data-canvas-mode="visual">可视</button>
             <button data-canvas-mode="document">文档</button>
           </div>
@@ -246,6 +246,10 @@
               <strong id="sectionToolbarTitle">角色档案</strong>
               <span id="sectionToolbarSubtitle">管理人物与故事线</span>
             </div>
+            <div class="view-switcher section-mode-switcher section-doc-capable" hidden role="tablist" aria-label="区块模式">
+              <button class="active" data-section-mode="visual">可视</button>
+              <button data-section-mode="document">文档</button>
+            </div>
             <button class="tool-button section-bulk-action" id="sectionBulkButton" hidden>
               <svg viewBox="0 0 24 24"><path d="M7 7h13M7 12h13M7 17h13M3.5 7h.01M3.5 12h.01M3.5 17h.01"/></svg>
               <span>批量删除</span>
@@ -254,6 +258,31 @@
               <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
               <span>新建角色</span>
             </button>
+          </div>
+          <div class="toolbar-divider game-base-doc-capable" hidden></div>
+          <div class="view-switcher section-mode-switcher game-base-doc-capable" hidden role="tablist" aria-label="区块模式">
+            <button class="active" data-section-mode="visual">可视</button>
+            <button data-section-mode="document">文档</button>
+          </div>
+          <div class="toolbar-divider game-map-doc-capable" hidden></div>
+          <div class="view-switcher section-mode-switcher game-map-doc-capable" hidden role="tablist" aria-label="区块模式">
+            <button class="active" data-section-mode="visual">可视</button>
+            <button data-section-mode="document">文档</button>
+          </div>
+          <div class="toolbar-divider game-characters-doc-capable" hidden></div>
+          <div class="view-switcher section-mode-switcher game-characters-doc-capable" hidden role="tablist" aria-label="区块模式">
+            <button class="active" data-section-mode="visual">可视</button>
+            <button data-section-mode="document">文档</button>
+          </div>
+          <div class="toolbar-divider game-story-doc-capable" hidden></div>
+          <div class="view-switcher section-mode-switcher game-story-doc-capable" hidden role="tablist" aria-label="区块模式">
+            <button class="active" data-section-mode="visual">可视</button>
+            <button data-section-mode="document">文档</button>
+          </div>
+          <div class="toolbar-divider template-doc-capable" hidden></div>
+          <div class="view-switcher section-mode-switcher template-doc-capable" hidden role="tablist" aria-label="区块模式">
+            <button class="active" data-section-mode="visual">可视</button>
+            <button data-section-mode="document">文档</button>
           </div>
           <div class="toolbar-spacer"></div>
           <div class="filter-chip canvas-only" id="activeFilter" hidden>
@@ -283,6 +312,26 @@
             </div>
             <textarea id="docEditor" class="doc-editor-textarea" spellcheck="false" placeholder="在此用 Markdown 编辑剧情画布……"></textarea>
             <p class="doc-editor-hint">幕用 ## 标题、剧情块用 ### 标题；保留隐藏的 &lt;!--block:ID--&gt; 标记以便精准回写。应用后右侧画布实时更新。</p>
+          </aside>
+          <aside class="section-doc-pane" id="sectionDocPane" hidden>
+            <div class="section-doc-layout">
+              <div class="section-doc-editor-column">
+                <div class="doc-editor-toolbar">
+                  <strong id="sectionDocEditorTitle">文档编辑</strong>
+                  <span class="doc-editor-actions">
+                    <button class="tool-button compact" id="sectionDocRegenButton" title="从数据重新生成文档" type="button">重新生成</button>
+                    <button class="tool-button" id="sectionDocApplyButton" type="button">应用</button>
+                  </span>
+                </div>
+                <textarea id="sectionDocEditor" class="doc-editor-textarea section-doc-textarea" spellcheck="false" placeholder="在此用 Markdown 编辑区块内容……"></textarea>
+                <p class="doc-editor-hint" id="sectionDocHint">编辑完成后点击「应用」写回数据；解析失败时会提示行号且不会修改任何内容。</p>
+              </div>
+              <div class="section-doc-preview-column" id="sectionDocPreviewPane">
+                <div class="section-doc-preview-toolbar"><strong id="sectionDocPreviewTitle">阅读预览</strong></div>
+                <div class="section-doc-preview-body markdown-preview" id="sectionDocPreview"></div>
+                <div class="section-doc-map-preview" id="sectionDocMapPreview" hidden></div>
+              </div>
+            </div>
           </aside>
           <div class="canvas-float-window" id="canvasFloatWindow">
             <div class="canvas-float-bar" id="canvasFloatBar">

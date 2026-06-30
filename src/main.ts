@@ -13,6 +13,12 @@ import {
   serializeLinearCanvasDocument,
   type ParsedCanvasDocument
 } from "./application/canvas-document";
+import type { DocumentIssue } from "./application/document/framework";
+import { previewDocumentDeletions } from "./application/document/deletion-preview";
+import type { DocumentDeletionPreview } from "./application/document/deletion-preview";
+import { requireDocumentTarget } from "./application/document/framework";
+import { renderMarkdownPreview } from "./application/document/markdown-preview";
+import "./application/document/targets";
 import { mergeWorkspaceIncrementally, type IncrementalWorkspaceImport } from "./application/workspace-import";
 import { validateWorkspaceDocument } from "./domain/invariants";
 import type {
@@ -71,8 +77,24 @@ export interface ActCanvasRuntime {
   serializeLinearCanvasDocument(project: Project, canvas: LinearCanvas): string;
   parseLinearCanvasDocument(markdown: string): {
     doc: ParsedCanvasDocument;
-    issues: Array<{ message: string }>;
+    issues: DocumentIssue[];
   };
+  serializeDocument(
+    kind: string,
+    ctx: { workspace: WorkspaceDocument } & Record<string, unknown>
+  ): string;
+  parseDocument(
+    kind: string,
+    markdown: string,
+    context?: Record<string, unknown>
+  ): { doc: unknown; issues: DocumentIssue[] };
+  previewDocumentDeletions(
+    kind: string,
+    workspace: WorkspaceDocument,
+    context: { projectId: string },
+    parsedDoc: unknown
+  ): DocumentDeletionPreview;
+  renderMarkdownPreview(md: string): string;
   generateGameContentExport(
     project: GameProject,
     workspaceSchemaVersion: WorkspaceSchemaVersion
@@ -155,6 +177,19 @@ try {
     parseLinearCanvasDocument(markdown) {
       return parseLinearCanvasDocument(markdown);
     },
+    serializeDocument(kind, ctx) {
+      const { workspace, ...context } = ctx;
+      return requireDocumentTarget(kind).serialize(workspace, context);
+    },
+    parseDocument(kind, markdown, context) {
+      return requireDocumentTarget(kind).parse(markdown, context);
+    },
+    previewDocumentDeletions(kind, workspace, context, parsedDoc) {
+      return previewDocumentDeletions(kind, workspace, context, parsedDoc);
+    },
+    renderMarkdownPreview(md) {
+      return renderMarkdownPreview(md);
+    },
     generateGameContentExport(project, workspaceSchemaVersion) {
       return generateGameContentExport(project, workspaceSchemaVersion);
     },
@@ -223,6 +258,19 @@ try {
     },
     parseLinearCanvasDocument(markdown) {
       return parseLinearCanvasDocument(markdown);
+    },
+    serializeDocument(kind, ctx) {
+      const { workspace, ...context } = ctx;
+      return requireDocumentTarget(kind).serialize(workspace, context);
+    },
+    parseDocument(kind, markdown, context) {
+      return requireDocumentTarget(kind).parse(markdown, context);
+    },
+    previewDocumentDeletions(kind, workspace, context, parsedDoc) {
+      return previewDocumentDeletions(kind, workspace, context, parsedDoc);
+    },
+    renderMarkdownPreview(md) {
+      return renderMarkdownPreview(md);
     },
     generateGameContentExport(project, workspaceSchemaVersion) {
       return generateGameContentExport(project, workspaceSchemaVersion);

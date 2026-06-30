@@ -11,6 +11,9 @@
 - 游戏工作台：项目与世界观、地图、人物、剧情四个子区域；项目基底与世界观合并为同一编辑页，可新建/选择/删除游戏项目。
 - 世界观与三级地图（world / region / local）、时间切片、地图点 CRUD 与引用关联。
 - 游戏剧情画板列表与剧情条目编辑（轻量列表形态；完整线性/分支画布交互复用仍属后续）。
+- 游戏人物文档模式：可视/文档切换、Markdown 批量编辑、写回 `GameProject` 与引用级联清理（与戏剧「角色档案」共用 characters document target，经 `projectKind` 区分项目空间）。
+- 游戏剧情线性画板文档模式：当前画板为 linear 时显示可视/文档切换，复用 `linear-canvas` target 与戏剧相同 Markdown 语法。
+- 游戏/戏剧分支画板文档模式：当前画板为 branch 时显示可视/文档切换，使用独立 `branch-canvas` target（引用键 `@key`、连线、幕分割线、路线选择）；linear 与 branch 入口互不干扰。
 - 模板库「欧美历史参考」资料模板，可导入世界史概述、时代条目与多张时间切片地图。
 - 游戏 JSON 与 Markdown 评审稿：`actCanvasRuntime.generateGameContentExport` / `generateGameContentMarkdown`。
 - 导出格式 `actcanvas-game-content` v1，`target: "ai-markdown-review"`（非引擎导入格式）。
@@ -51,7 +54,7 @@ MVP 让 `GameProject` 在独立内存区内保留 `storyBlocks`、`canvases`、`
 | --- | --- |
 | 创建入口 | 新建时选择「剧情创作」或「游戏文案」；空工作区首次启动同理。 |
 | 世界观 | 概览、历史时间线（时代/事件）、三级地图树、地图点详情与下钻。 |
-| 人物 | 项目级 `characters`；删除时清理地图点与剧情块引用。 |
+| 人物 | 项目级 `characters`；可视/文档模式 Markdown 编辑；删除时清理地图点与剧情块引用。 |
 | 剧情画板 | 复用 `NarrativeCanvas` 数据模型；UI 文案适配「游戏项目/剧情画板」。 |
 | JSON 输出 | 与工作区备份分离；面向 AI 与 Markdown 评审，字段约定见 `data-model.md` 游戏内容导出节。 |
 
@@ -74,6 +77,8 @@ MVP 让 `GameProject` 在独立内存区内保留 `storyBlocks`、`canvases`、`
 - schema 8 并列 `projects` / `gameProjects` 迁移和默认值。
 - 游戏模块不变量、地图三级层级、坐标范围与引用清理。
 - 游戏项目创建、刷新恢复、JSON/Markdown 导出。
+- 游戏人物文档模式 round trip、删除引用清理与 Playwright 切换/应用/刷新恢复。
+- 游戏/戏剧分支画板文档模式 round trip、节点/边删除预览与 Playwright 戏剧/游戏分支切换/应用/刷新恢复。
 - 窄屏入口与地图详情抽屉。
 
 ## 开放问题

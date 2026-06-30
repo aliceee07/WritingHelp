@@ -60,6 +60,15 @@ WorkspaceDocument
 - 重新连接可选择任意不会形成环路的节点；保存后系统会自动把后继排列到当前节点之后。
 - 分支结构变化后会按 DAG 前置关系重新计算横向层级，自动移除空列并缩短连线。
 
+### 分支画布文档模式
+
+分支画布可通过 `branch-canvas` document target 以 Markdown 编辑完整分支图（项目标题/简介、幕信息、`## 分支图` 节点引用键 `@key`、节点类型/泳道/步进/幕、剧情块字段、`## 连线`、`## 幕分割线`、`## 路线选择`）。已有节点/边/剧情块带隐藏 ID（`<!--node:ID-->` / `<!--edge:ID-->` / `<!--block:ID-->`），连线与路线通过 `@引用键` 解析，不依赖标题唯一。
+
+- 从文档删除节点/边只移除当前画布引用与路线选择，**不**删除共享 `storyBlocks`。
+- 解析阶段校验重复引用键、未知目标、自连接、重复边、环路、无效路线与无效幕索引；任何错误带行号且不会部分写回。
+- 应用后调用 `compactBranchLayout` 与 `normalizeBranchActBreaks` 规范化布局。
+- 戏剧分支画布使用 `#docEditor`；游戏分支画板在 `game:story` 区块复用 `#sectionDocEditor`，经 `projectKind: "game"` 写回 `gameProjects[]`。
+
 ## 删除语义
 
 - 删除作品：移除作品并修正 `activeProjectId`。

@@ -1,45 +1,16 @@
+import { lineText, listOrFallback, markdownText, trimExportMarkdown } from "./document/export-text";
+import { orderedCanvasBlockIds } from "./document/narrative-helpers";
 import type {
   GameContentExport,
   GameContentExportMap,
   GameContentExportStoryBlock,
   GameProject,
-  NarrativeCanvas,
   StoryBlock,
   WorkspaceSchemaVersion
 } from "../domain/types";
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
-}
-
-function markdownText(value: string | undefined): string {
-  return String(value || "")
-    .replaceAll("\\", "\\\\")
-    .replaceAll(/([*_`[\]<>])/g, "\\$1")
-    .trim();
-}
-
-function lineText(value: string | undefined, fallback = "未填写"): string {
-  return markdownText(value) || fallback;
-}
-
-function storyBlockById(project: GameProject, blockId: string): StoryBlock | undefined {
-  return project.storyBlocks.find((block) => block.id === blockId);
-}
-
-function listOrFallback(values: string[], fallback = "无"): string {
-  return values.length ? values.map((value) => markdownText(value)).join("、") : fallback;
-}
-
-function orderedBlockIds(canvas: NarrativeCanvas): string[] {
-  if (canvas.type === "linear") {
-    return [...canvas.placements]
-      .sort((left, right) => left.order - right.order)
-      .map((placement) => placement.blockId);
-  }
-  return [...canvas.nodes]
-    .sort((left, right) => left.step - right.step || left.lane - right.lane)
-    .map((node) => node.blockId);
 }
 
 function exportMaps(project: GameProject): GameContentExportMap[] {
@@ -115,7 +86,7 @@ export function generateGameContentExport(
       id: canvas.id,
       name: canvas.name,
       type: canvas.type,
-      blockIds: orderedBlockIds(canvas).filter((blockId) => storyBlockIds.has(blockId))
+      blockIds: orderedCanvasBlockIds(canvas).filter((blockId) => storyBlockIds.has(blockId))
     }))
   };
 }
@@ -233,7 +204,7 @@ export function generateGameContentMarkdown(exportData: GameContentExport): stri
     });
   }
 
-  return `${lines.join("\n").trim()}\n`;
+  return trimExportMarkdown(lines);
 }
 
 function characterNameFromExport(

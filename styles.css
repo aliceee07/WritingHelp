@@ -2994,11 +2994,21 @@ body[data-section="ai"] .canvas-stage {
 .hub-empty-card {
   place-items: center;
   align-content: center;
+  width: 100%;
   gap: 7px;
   border-style: dashed;
   background: rgba(255, 254, 250, 0.45);
   color: var(--muted);
+  cursor: pointer;
   text-align: center;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.hub-empty-card:hover {
+  border-color: #b2c86a;
+  background: var(--lime-soft);
+  box-shadow: 0 12px 30px rgba(86, 110, 33, 0.1);
+  transform: translateY(-1px);
 }
 
 .hub-empty-card > span {
@@ -6959,4 +6969,150 @@ body[data-canvas-mode="document"] .canvas-hint {
   color: var(--muted);
   font-size: 10px;
   line-height: 1.5;
+}
+
+/* ── Section document mode (characters / notes / world) ── */
+
+#sectionDocPane {
+  display: none;
+}
+
+.section-doc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 42%);
+  gap: 14px;
+  min-height: calc(100vh - var(--topbar-height) - var(--toolbar-height) - 28px);
+}
+
+.section-doc-editor-column,
+.section-doc-preview-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+
+.section-doc-textarea {
+  flex: 1;
+  min-height: 320px;
+}
+
+.section-doc-preview-toolbar {
+  flex-shrink: 0;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.section-doc-preview-toolbar strong {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.section-doc-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.section-doc-map-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.section-doc-map-preview .game-map-preview {
+  width: 100%;
+  max-width: 100%;
+  min-height: 280px;
+  aspect-ratio: 4 / 3;
+}
+
+.markdown-preview h1,
+.markdown-preview h2,
+.markdown-preview h3 {
+  margin: 0 0 0.65em;
+  line-height: 1.35;
+}
+
+.markdown-preview h1 {
+  font-size: 1.45rem;
+}
+
+.markdown-preview h2 {
+  font-size: 1.15rem;
+}
+
+.markdown-preview h3 {
+  font-size: 1rem;
+}
+
+.markdown-preview p {
+  margin: 0 0 0.85em;
+}
+
+.markdown-preview ul {
+  margin: 0 0 0.85em;
+  padding-left: 1.25em;
+}
+
+.markdown-preview li + li {
+  margin-top: 0.35em;
+}
+
+.markdown-preview blockquote {
+  margin: 0 0 0.85em;
+  padding: 0.35em 0 0.35em 0.85em;
+  border-left: 3px solid color-mix(in srgb, var(--violet) 45%, var(--line));
+  color: var(--muted);
+}
+
+.markdown-preview strong {
+  font-weight: 700;
+}
+
+.section-mode-switcher {
+  flex-shrink: 0;
+}
+
+body[data-section-doc-mode="document"] #sectionDocPane {
+  display: block;
+  position: absolute;
+  inset: 14px;
+  z-index: 2;
+  overflow: auto;
+}
+
+body[data-section-doc-mode="document"] #canvasStage,
+body[data-section-doc-mode="document"] #canvasFloatWindow,
+body[data-section-doc-mode="document"] #canvasFloatLauncher,
+body[data-section-doc-mode="document"] #minimap,
+body[data-section-doc-mode="document"] .canvas-hint {
+  display: none;
+}
+
+body[data-section-doc-mode="document"] .canvas-viewport {
+  overflow: hidden;
+  padding: 14px;
+  cursor: default;
+}
+
+@media (max-width: 980px) {
+  .section-doc-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .section-doc-preview-column {
+    display: none;
+  }
 }

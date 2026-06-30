@@ -1,23 +1,132 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+async function ensureGameSpaceExpanded(page: Page) {
+  const spaceButton = page.locator('.main-nav [data-hub-space="game"]');
+  if (!(await spaceButton.count())) return;
+  const expanded = await spaceButton.getAttribute("aria-expanded");
+  if (expanded !== "true") {
+    await spaceButton.click();
+  }
+}
+
+async function ensureGameProjectNavExpanded(page: Page) {
+  await ensureGameSpaceExpanded(page);
+  const gameNode = page.locator('.main-nav [data-nav-toggle^="game:"]').first();
+  if (!(await gameNode.count())) return false;
+  const expanded = await gameNode.getAttribute("aria-expanded");
+  if (expanded !== "true") {
+    await gameNode.click();
+  }
+  return true;
+}
+
 async function openGameSection(page: Page, target: string) {
-  await page
+  await ensureGameProjectNavExpanded(page);
+  const entry = page
     .locator(`.main-nav .nav-subentry[data-nav-space="game"][data-nav-target="${target}"]`)
-    .first()
-    .click();
+    .first();
+  await expect(entry).toBeVisible();
+  await entry.click();
 }
 
 async function openGameWorkbench(page: Page) {
   const gameNode = page.locator('.main-nav [data-nav-toggle^="game:"]');
   if (await gameNode.count()) {
-    await gameNode.first().click();
     await openGameSection(page, "base");
   } else {
-    await page.locator('.main-nav [data-hub-create="game"]').click();
+    await page.locator('.main-nav [data-hub-home="game"]').click();
+    await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
     await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
   }
 }
+
+async function injectGameBranchCanvas(
+  page: Page,
+  blockId: string,
+  blockTitle: string
+) {
+  await page.evaluate(
+    async ({ targetBlockId, title }) => {
+      const requestResult = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          request.addEventListener("success", () => resolve(request.result), { once: true });
+          request.addEventListener("error", () => reject(request.error), { once: true });
+        });
+      const transactionComplete = (transaction: IDBTransaction) =>
+        new Promise<void>((resolve, reject) => {
+          transaction.addEventListener("complete", () => resolve(), { once: true });
+          transaction.addEventListener("abort", () => reject(transaction.error), { once: true });
+          transaction.addEventListener("error", () => reject(transaction.error), { once: true });
+        });
+      const openRequest = indexedDB.open("actcanvas", 1);
+      const database = await requestResult(openRequest);
+      const transaction = database.transaction("workspace", "readwrite");
+      const store = transaction.objectStore("workspace");
+      const document = await requestResult<any>(store.get("current"));
+      const project = document.gameProjects?.[0];
+      if (!project) throw new Error("game project missing");
+      let block = project.storyBlocks?.find((entry: { id: string }) => entry.id === targetBlockId);
+      if (!block) {
+        block = {
+          id: targetBlockId,
+          title,
+          summary: "",
+          characters: [],
+          emotion: 0,
+          theory: "未标记",
+          notes: ""
+        };
+        project.storyBlocks.push(block);
+      }
+    const linear = project.canvases.find((canvas: { type: string }) => canvas.type === "linear");
+    const acts = linear?.acts?.length
+      ? structuredClone(linear.acts)
+      : [{ title: "第一幕", subtitle: "", description: "", color: "#111111", capacity: 4 }];
+    const branchCanvas = {
+      id: `canvas-branch-e2e-${Date.now()}`,
+      name: "分支剧情",
+      type: "branch",
+      acts,
+      nodes: [
+        {
+          id: `g-node-${Date.now()}`,
+          blockId: block.id,
+          kind: "story",
+          lane: 0,
+          step: 0,
+          act: 0
+        }
+      ],
+      edges: [],
+      actBreaks: [1],
+      routeSelections: {},
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    project.canvases.push(branchCanvas);
+    project.activeCanvasId = branchCanvas.id;
+      store.put(document, "current");
+      await transactionComplete(transaction);
+      database.close();
+    },
+    { targetBlockId: blockId, title: blockTitle }
+  );
+}
+
+test("creates a game project by clicking the empty-state plus", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  const emptyCreateButton = page.locator('#canvasStage .hub-empty-card[data-hub-create="game"]');
+  await expect(emptyCreateButton).toBeVisible();
+  await emptyCreateButton.locator("span").click();
+
+  await expect(page.locator(".hub-detail-page")).toBeVisible();
+  await expect(page.locator(".hub-detail-page h1")).toHaveText("未命名游戏文案");
+  await expect(page.locator('.main-nav [data-nav-toggle^="game:"]')).toHaveCount(1);
+});
 
 test("creates a history reference game project from the empty game workspace", async ({ page }) => {
   await page.goto("/");
@@ -67,8 +176,8 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
 
   await page.locator('.main-nav [data-hub-home="game"]').click();
-  await expect(page.locator('#canvasStage [data-hub-create="game"]')).toBeVisible();
-  await page.locator('#canvasStage [data-hub-create="game"]').click();
+  await expect(page.locator('#canvasStage .hub-home-header [data-hub-create="game"]')).toBeVisible();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
   await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
   await expect(page.locator(".game-page")).toBeVisible();
 
@@ -213,4 +322,326 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   await openGameSection(page, "map");
   await expect(page.locator(".map-point-list")).toContainText("旧灯塔");
   expect(errors).toEqual([]);
+});
+
+test("game characters document mode applies edits and persists after reload", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("林潮");
+  await page.locator("[data-game-input='character-role']").fill("调查员");
+  await page.locator("[data-game-action='add-character']").click();
+  await expect(page.locator(".character-list")).toContainText("林潮");
+  const characterId = await page.locator("[data-delete-game-character]").first().getAttribute("data-delete-game-character");
+  if (!characterId) throw new Error("created game character id is missing");
+
+  await page.locator(".game-characters-doc-capable [data-section-mode='document']").click();
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+  const editor = page.locator("#sectionDocEditor");
+  await expect(editor).toHaveValue(/林潮/);
+
+  const updatedMarkdown = `# 角色
+
+## 林潮 <!--char:${characterId}-->
+定位: 首席调查员
+外在目标: 找到战争记录被篡改的证据
+内在冲突: 害怕旧案牵连家人
+人物弧光: 从旁观者变成愿意承担真相的人
+
+## 雾港向导
+定位: 本地引路人
+外在目标: 带主角穿过封锁区
+内在冲突: 不信任外来者
+人物弧光: 从戒备到协作
+`;
+  await editor.fill(updatedMarkdown);
+  await page.locator("#sectionDocApplyButton").click();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator(".game-characters-doc-capable [data-section-mode='visual']").click();
+  await expect(page.locator(".character-list")).toContainText("首席调查员");
+  await expect(page.locator(".character-list")).toContainText("雾港向导");
+
+  await page.reload();
+  await openGameWorkbench(page);
+  await openGameSection(page, "characters");
+  await expect(page.locator(".character-list")).toContainText("首席调查员");
+  await expect(page.locator(".character-list")).toContainText("雾港向导");
+});
+
+test("game story linear canvas document mode applies edits and persists after reload", async ({
+  page
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("林潮");
+  await page.locator("[data-game-action='add-character']").click();
+
+  await openGameSection(page, "story");
+  const characterId = await page.locator("[data-game-input='story-character'] option").nth(1).getAttribute("value");
+  if (!characterId) throw new Error("created game character option is missing");
+  await page.locator("[data-game-input='story-title']").fill("抵达雾港");
+  await page.locator("[data-game-input='story-character']").selectOption(characterId);
+  await page.locator("[data-game-input='story-summary']").fill("主角在封港前进入城市。");
+  await page.locator("[data-game-action='add-story-block']").click();
+  await expect(page.locator(".story-list")).toContainText("抵达雾港");
+
+  const blockId = await page
+    .locator("[data-delete-game-story-block]")
+    .first()
+    .getAttribute("data-delete-game-story-block");
+  if (!blockId) throw new Error("created game story block id is missing");
+
+  await page.locator(".game-story-doc-capable [data-section-mode='document']").click();
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+  const editor = page.locator("#sectionDocEditor");
+  await expect(editor).toHaveValue(/抵达雾港/);
+
+  const updatedMarkdown = `# 雾港旧约
+> 玩家在潮汐城市中调查被改写的战争。
+
+## ACT 01 · 序章 <!--act:0-->
+副标题: 入港
+本幕职责: 建立世界
+
+### 改写后的抵达 <!--block:${blockId}-->
+
+主角在封港前进入城市，发现灯塔异常。
+
+结构节拍: 开场画面
+出场角色: 林潮
+情绪: 2
+`;
+  await editor.fill(updatedMarkdown);
+  await page.locator("#sectionDocApplyButton").click();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator(".game-story-doc-capable [data-section-mode='visual']").click();
+  await expect(page.locator(".story-list")).toContainText("改写后的抵达");
+
+  await page.reload();
+  await openGameWorkbench(page);
+  await openGameSection(page, "story");
+  await expect(page.locator(".story-list")).toContainText("改写后的抵达");
+});
+
+test("game story branch canvas document mode applies edits and persists after reload", async ({
+  page
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("林潮");
+  await page.locator("[data-game-action='add-character']").click();
+
+  await openGameSection(page, "story");
+  const characterId = await page.locator("[data-game-input='story-character'] option").nth(1).getAttribute("value");
+  if (!characterId) throw new Error("created game character option is missing");
+  await page.locator("[data-game-input='story-title']").fill("分支起点");
+  await page.locator("[data-game-input='story-character']").selectOption(characterId);
+  await page.locator("[data-game-input='story-summary']").fill("进入分支画板前的剧情。");
+  await page.locator("[data-game-action='add-story-block']").click();
+  await expect(page.locator(".story-list")).toContainText("分支起点");
+  const blockId = await page
+    .locator("[data-delete-game-story-block]")
+    .first()
+    .getAttribute("data-delete-game-story-block");
+  if (!blockId) throw new Error("created game story block id is missing");
+
+  await injectGameBranchCanvas(page, blockId, "分支起点");
+  await page.reload();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await openGameWorkbench(page);
+  await openGameSection(page, "story");
+  await expect(page.locator(".game-story-doc-capable [data-section-mode='document']")).toBeVisible();
+
+  await page.locator(".game-story-doc-capable [data-section-mode='document']").click();
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+  const editor = page.locator("#sectionDocEditor");
+  await expect(editor).toHaveValue(/分支起点/);
+  await editor.evaluate((node: HTMLTextAreaElement) => {
+    node.value = node.value.replace(/#### 分支起点/, "#### 分支文档改名");
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.locator("#sectionDocApplyButton").click();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await page.evaluate(() => window.actCanvasRuntime.flush());
+
+  await page.locator(".game-story-doc-capable [data-section-mode='visual']").click();
+  await expect(page.locator(".story-list")).toContainText("分支文档改名");
+
+  await page.reload();
+  await openGameWorkbench(page);
+  await openGameSection(page, "story");
+  await expect(page.locator(".story-list")).toContainText("分支文档改名");
+});
+
+test("game document panes fit a narrow viewport without page-level horizontal overflow", async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("窄屏人物");
+  await page.locator("[data-game-action='add-character']").click();
+  await page.locator(".game-characters-doc-capable [data-section-mode='document']").click();
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+
+  const hasHorizontalOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+  );
+  expect(hasHorizontalOverflow).toBe(false);
+});
+
+test("hub home respects dirty document protection in game story document mode", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("林潮");
+  await page.locator("[data-game-action='add-character']").click();
+
+  await openGameSection(page, "story");
+  const characterId = await page
+    .locator("[data-game-input='story-character'] option")
+    .nth(1)
+    .getAttribute("value");
+  if (!characterId) throw new Error("created game character option is missing");
+  await page.locator("[data-game-input='story-title']").fill("抵达雾港");
+  await page.locator("[data-game-input='story-character']").selectOption(characterId);
+  await page.locator("[data-game-input='story-summary']").fill("主角在封港前进入城市。");
+  await page.locator("[data-game-action='add-story-block']").click();
+  await expect(page.locator(".story-list")).toContainText("抵达雾港");
+
+  await page.locator(".game-story-doc-capable [data-section-mode='document']").click();
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+  const editor = page.locator("#sectionDocEditor");
+  await expect(editor).toHaveValue(/抵达雾港/);
+
+  const dirtyLine = "> 脏文档模式未应用修改";
+  const original = await editor.inputValue();
+  const dirtyMarkdown = original.includes("> ")
+    ? original.replace(/^> .*$/m, dirtyLine)
+    : original.replace(/^(# .+\n)/, `$1${dirtyLine}\n`);
+  await editor.fill(dirtyMarkdown);
+  await editor.evaluate((node: HTMLTextAreaElement) => {
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  let cancelStep = 0;
+  const cancelHandler = async (dialog: { message: () => string; dismiss: () => Promise<void> }) => {
+    if (cancelStep === 0) {
+      expect(dialog.message()).toContain("未应用的修改");
+      await dialog.dismiss();
+      cancelStep += 1;
+      return;
+    }
+    expect(dialog.message()).toContain("放弃未应用的修改");
+    await dialog.dismiss();
+    page.off("dialog", cancelHandler);
+  };
+  page.on("dialog", cancelHandler);
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-mode", "workbench");
+  await expect(page.locator("#sectionDocPane")).toBeVisible();
+  await expect(editor).toHaveValue(dirtyMarkdown);
+
+  let discardStep = 0;
+  const discardHandler = async (dialog: {
+    message: () => string;
+    dismiss: () => Promise<void>;
+    accept: () => Promise<void>;
+  }) => {
+    if (discardStep === 0) {
+      expect(dialog.message()).toContain("未应用的修改");
+      await dialog.dismiss();
+      discardStep += 1;
+      return;
+    }
+    expect(dialog.message()).toContain("放弃未应用的修改");
+    await dialog.accept();
+    page.off("dialog", discardHandler);
+  };
+  page.on("dialog", discardHandler);
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-mode", "home");
+  await expect(page.locator("#canvasStage .hub-home-page")).toBeVisible();
+});
+
+test("hub home applies dirty document before entering overview when confirmed", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+  await page.locator('#canvasStage .hub-home-header [data-hub-create="game"]').click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+
+  await openGameSection(page, "characters");
+  await page.locator("[data-game-input='character-name']").fill("林潮");
+  await page.locator("[data-game-action='add-character']").click();
+
+  await openGameSection(page, "story");
+  const characterId = await page
+    .locator("[data-game-input='story-character'] option")
+    .nth(1)
+    .getAttribute("value");
+  if (!characterId) throw new Error("created game character option is missing");
+  await page.locator("[data-game-input='story-title']").fill("抵达雾港");
+  await page.locator("[data-game-input='story-character']").selectOption(characterId);
+  await page.locator("[data-game-input='story-summary']").fill("主角在封港前进入城市。");
+  await page.locator("[data-game-action='add-story-block']").click();
+
+  await page.locator(".game-story-doc-capable [data-section-mode='document']").click();
+  const editor = page.locator("#sectionDocEditor");
+  await expect(editor).toHaveValue(/抵达雾港/);
+
+  const appliedTitle = "通过总览应用修改";
+  const dirtyMarkdown = (await editor.inputValue()).replace("抵达雾港", appliedTitle);
+  await editor.fill(dirtyMarkdown);
+  await editor.evaluate((node: HTMLTextAreaElement) => {
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.message()).toContain("未应用的修改");
+    await dialog.accept();
+  });
+  await page.locator('.main-nav [data-hub-home="game"]').click();
+
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-mode", "home");
+  await expect(page.locator("#canvasStage .hub-home-page")).toBeVisible();
+
+  await page.locator('#canvasStage [data-hub-item]').first().click();
+  await page.locator('#canvasStage [data-hub-action="enter-workbench"]').click();
+  await openGameSection(page, "story");
+  await page.locator(".game-story-doc-capable [data-section-mode='visual']").click();
+  await expect(page.locator(".story-list")).toContainText(appliedTitle);
+  await page.locator(".game-story-doc-capable [data-section-mode='document']").click();
+  await expect(editor).toHaveValue(new RegExp(appliedTitle));
 });
