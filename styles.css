@@ -826,6 +826,38 @@ kbd {
   background: #d56550;
 }
 
+.authority-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-right: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  max-width: 140px;
+  text-align: right;
+}
+
+.authority-badge strong {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+.vault-conflict-banner {
+  max-width: 280px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #fff4e8;
+  color: #8a4b12;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .share-button,
 .tool-button,
 .primary-button,

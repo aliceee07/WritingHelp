@@ -2628,48 +2628,29 @@ function loadActiveProject() {
   loadActiveCanvas();
 }
 
-function syncCurrentStateToDocument() {
+function storyCanvasViewFromState() {
+  return {
+    activeCanvasId: state.activeCanvasId,
+    acts: state.acts,
+    blocks: state.blocks,
+    characters: state.characters,
+    notes: state.notes,
+    branchNodes: state.branchNodes,
+    branchEdges: state.branchEdges,
+    branchActBreaks: state.branchActBreaks,
+    branchRouteSelections: state.branchRouteSelections
+  };
+}
+
+/** ONE-WAY WRITE: UI story mirror -> projects[]. Only call from explicit save/command paths. */
+function commitStoryCanvasEdits() {
   const project = currentProject();
-  if (project) {
-    state.blocks.forEach(upsertStoryBlock);
-    project.characters = state.characters;
-    project.notes = state.notes;
-    project.activeCanvasId = state.activeCanvasId;
-    const canvas = currentCanvas();
-    if (canvas) {
-      canvas.acts = clone(state.acts);
-      if (canvas.type === "linear") {
-        const seenBlockIds = new Set();
-        canvas.placements = state.blocks
-          .filter((block) => {
-            const blockId = block.blockId || block.id;
-            if (seenBlockIds.has(blockId)) return false;
-            seenBlockIds.add(blockId);
-            return true;
-          })
-          .map((block, index) => {
-            const placementId = block.placementId || `placement-${Date.now()}-${index}`;
-            block.placementId = placementId;
-            return {
-              id: placementId,
-              blockId: block.blockId || block.id,
-              act: Number.isInteger(block.act) ? block.act : 0,
-              order: index
-            };
-          });
-      } else {
-        canvas.nodes = clone(state.branchNodes);
-        canvas.edges = clone(state.branchEdges);
-        canvas.actBreaks = clone(state.branchActBreaks);
-        canvas.routeSelections = clone(state.branchRouteSelections);
-      }
-    }
-  }
+  if (!project) return;
+  window.actCanvasRuntime.commitStoryCanvasView(project, storyCanvasViewFromState());
 }
 
 function currentWorkspaceDocument() {
-  syncCurrentStateToDocument();
-  return {
+  return window.actCanvasRuntime.readWorkspaceDocument({
     schemaVersion: state.schemaVersion,
     revision: state.revision,
     activeProjectId: state.activeProjectId,
@@ -2678,7 +2659,18 @@ function currentWorkspaceDocument() {
     gameProjects: state.gameProjects,
     activeTemplateId: state.activeTemplateId,
     templates: state.templates
-  };
+  });
+}
+
+function workspaceDocumentForRead() {
+  const document = currentWorkspaceDocument();
+  const project = currentProject();
+  if (!project) return document;
+  return window.actCanvasRuntime.workspaceWithStoryCanvasView(
+    document,
+    storyCanvasViewFromState(),
+    project.id
+  );
 }
 
 function applyWorkspaceDocument(document) {
@@ -2694,13 +2686,19 @@ function applyWorkspaceDocument(document) {
 }
 
 function executeWorkspaceCommand(command) {
+  commitStoryCanvasEdits();
   const nextDocument = window.actCanvasRuntime.execute(currentWorkspaceDocument(), command);
   applyWorkspaceDocument(nextDocument);
+  if (window.actCanvasRuntime.vault.getMode() === "vault") {
+    window.actCanvasRuntime.vault.markDirty();
+  }
+  persistState();
   return nextDocument;
 }
 
 async function createRecoverySnapshot(reason) {
   try {
+    commitStoryCanvasEdits();
     await window.actCanvasRuntime.createSnapshot(currentWorkspaceDocument(), reason);
     return true;
   } catch (error) {
@@ -2716,12 +2714,16 @@ function persistState() {
     updateSaveStatus("error", "已暂停保存");
     return false;
   }
+  commitStoryCanvasEdits();
   const document = currentWorkspaceDocument();
   const validation = window.actCanvasRuntime.validate(document);
   if (!validation.valid) {
     lastSaveError = new Error(validation.issues.slice(0, 3).map((issue) => issue.message).join("；"));
     updateSaveStatus("error", "数据校验失败");
     return false;
+  }
+  if (window.actCanvasRuntime.vault.getMode() === "vault") {
+    window.actCanvasRuntime.vault.markDirty();
   }
   state.revision = window.actCanvasRuntime.save(document);
   return true;
@@ -2934,8 +2936,68 @@ const els = {
   canvasFloatBar: document.querySelector("#canvasFloatBar"),
   canvasFloatToggle: document.querySelector("#canvasFloatToggle"),
   canvasFloatLauncher: document.querySelector("#canvasFloatLauncher"),
-  toast: document.querySelector("#toast")
+  toast: document.querySelector("#toast"),
+  authoritySourceLabel: document.querySelector("#authoritySourceLabel"),
+  workspaceAuthorityState: document.querySelector("#workspaceAuthorityState"),
+  vaultConflictBanner: document.querySelector("#vaultConflictBanner"),
+  vaultConflictModal: document.querySelector("#vaultConflictModal"),
+  vaultConflictMessage: document.querySelector("#vaultConflictMessage"),
+  vaultExportWarningModal: document.querySelector("#vaultExportWarningModal"),
+  vaultExportWarningList: document.querySelector("#vaultExportWarningList"),
+  openVaultButton: document.querySelector("#openVaultButton")
 };
+
+function applyVaultRuntimeState(vaultState) {
+  const label = vaultState.authorityLabel || "IndexedDB 工作区";
+  if (els.authoritySourceLabel) els.authoritySourceLabel.textContent = label;
+  if (els.workspaceAuthorityState) els.workspaceAuthorityState.textContent = label;
+  if (els.openVaultButton) {
+    els.openVaultButton.hidden = !vaultState.vaultAuthorityEnabled;
+  }
+  document.querySelectorAll("[data-workspace-action='switch-vault-mode']").forEach((button) => {
+    button.hidden = !vaultState.vaultAuthorityEnabled || vaultState.mode === "vault";
+  });
+  document.querySelectorAll("[data-workspace-action='switch-legacy-mode']").forEach((button) => {
+    button.hidden = vaultState.mode !== "vault" || !vaultState.vaultAuthorityEnabled;
+  });
+  const conflict = vaultState.sync?.conflict;
+  if (els.vaultConflictBanner) {
+    if (conflict?.conflicts?.length) {
+      els.vaultConflictBanner.hidden = false;
+      els.vaultConflictBanner.textContent = conflict.conflicts
+        .map((item) => item.message)
+        .slice(0, 2)
+        .join("；");
+      els.vaultConflictBanner.style.cursor = "pointer";
+      els.vaultConflictBanner.title = "点击处理冲突";
+    } else if (vaultState.sync?.invalidFiles?.length) {
+      els.vaultConflictBanner.hidden = false;
+      els.vaultConflictBanner.textContent = vaultState.sync.invalidFiles
+        .map((item) => `${item.path}:${item.line ?? "?"} ${item.message}`)
+        .slice(0, 2)
+        .join("；");
+      els.vaultConflictBanner.style.cursor = "pointer";
+      els.vaultConflictBanner.title = "点击处理冲突";
+    } else if (vaultState.sync?.lastExternalMessage) {
+      els.vaultConflictBanner.hidden = false;
+      els.vaultConflictBanner.textContent = vaultState.sync.lastExternalMessage;
+      els.vaultConflictBanner.style.cursor = "";
+      els.vaultConflictBanner.title = "";
+    } else {
+      els.vaultConflictBanner.hidden = true;
+      els.vaultConflictBanner.textContent = "";
+      els.vaultConflictBanner.style.cursor = "";
+      els.vaultConflictBanner.title = "";
+    }
+  }
+  if (conflict?.conflicts?.length && els.vaultConflictModal?.hidden) {
+    openVaultConflictModal(conflict);
+  }
+}
+
+function updateVaultUiState() {
+  applyVaultRuntimeState(window.actCanvasRuntime.vault.getState());
+}
 
 function updateSaveStatus(status, label) {
   els.saveState.dataset.status = status;
@@ -2944,6 +3006,104 @@ function updateSaveStatus(status, label) {
   els.workspaceStorageState.textContent = failed ? "不可用" : "已开启";
   els.workspaceStorageState.classList.toggle("storage-error", failed);
   els.saveState.title = failed && lastSaveError ? lastSaveError.message : "";
+  updateVaultUiState();
+}
+
+async function exportWorkspaceVault(confirmed = false) {
+  if (blockAiTaskAction()) return;
+  els.workspaceMenu.hidden = true;
+  const document = currentWorkspaceDocument();
+  const result = await window.actCanvasRuntime.vault.exportLegacyWorkspace(document, { confirmed });
+  if (result.needsConfirmation && result.warnings?.length) {
+    openVaultExportWarningModal(result.warnings);
+    return;
+  }
+  if (!result.ok) {
+    showToast(result.message || "Vault 导出失败");
+    if (result.semanticIssues?.length) {
+      console.warn("Vault export semantic issues", result.semanticIssues);
+    }
+    return;
+  }
+  showToast(`${result.message}（${result.fileCount} 个文件）`);
+}
+
+function openVaultExportWarningModal(warnings) {
+  if (!els.vaultExportWarningModal || !els.vaultExportWarningList) return;
+  els.vaultExportWarningList.replaceChildren(
+    ...warnings.map((warning) => {
+      const item = document.createElement("li");
+      item.textContent = `${warning.path}: ${warning.message}`;
+      return item;
+    })
+  );
+  els.vaultExportWarningModal.hidden = false;
+}
+
+function closeVaultExportWarningModal() {
+  if (els.vaultExportWarningModal) els.vaultExportWarningModal.hidden = true;
+}
+
+function openVaultConflictModal(conflict) {
+  if (!els.vaultConflictModal) return;
+  const message = conflict?.conflicts?.map((item) => item.message).join("；") || "外部文件与本地修改发生冲突。";
+  if (els.vaultConflictMessage) els.vaultConflictMessage.textContent = message;
+  els.vaultConflictModal.hidden = false;
+}
+
+function closeVaultConflictModal() {
+  if (els.vaultConflictModal) els.vaultConflictModal.hidden = true;
+}
+
+async function resolveVaultConflict(resolution) {
+  closeVaultConflictModal();
+  const result = await window.actCanvasRuntime.vault.resolveConflict(
+    resolution,
+    currentWorkspaceDocument()
+  );
+  if (!result.ok) {
+    showToast(result.message || "冲突处理失败");
+    return;
+  }
+  if (result.document) applyVaultDocumentRefresh(result.document);
+  showToast(result.message);
+  updateVaultUiState();
+}
+
+async function activateVaultAuthority() {
+  if (!window.actCanvasRuntime.vault.authorityModeEnabled) {
+    showToast("Vault 权威模式尚未开放，请使用实验性导出");
+    return;
+  }
+  els.workspaceMenu.hidden = true;
+  const result = await window.actCanvasRuntime.vault.activateVaultAuthority(currentWorkspaceDocument());
+  if (!result.ok) {
+    showToast(result.message || "切换失败");
+    return;
+  }
+  if (result.document) applyVaultDocumentRefresh(result.document);
+  showToast(result.message);
+  updateVaultUiState();
+}
+
+async function switchToLegacyMode() {
+  els.workspaceMenu.hidden = true;
+  const legacy = await window.actCanvasRuntime.vault.switchToLegacyMode();
+  if (legacy) applyVaultDocumentRefresh(legacy);
+  showToast("已切回 IndexedDB 权威模式");
+  updateVaultUiState();
+}
+
+function applyVaultDocumentRefresh(document) {
+  const migrated = window.actCanvasRuntime.migrate(document);
+  const validation = window.actCanvasRuntime.validate(migrated);
+  if (!validation.valid) {
+    showToast("Vault 刷新后数据校验失败");
+    return;
+  }
+  applyWorkspaceDocument(migrated);
+  render();
+  updateVaultUiState();
 }
 
 function openRecoveryModal() {
@@ -3043,6 +3203,7 @@ async function restoreWorkspaceSnapshot(snapshotId) {
     applyWorkspaceDocument(migrated);
     closeDrawer();
     closeSnapshotModal();
+    persistState();
     render();
     await window.actCanvasRuntime.flush();
     showToast("历史快照已恢复");
@@ -3102,7 +3263,15 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function safeAttr(value) {
+  const runtime = window.actCanvasRuntime;
+  if (runtime?.escapeHtmlAttribute) return runtime.escapeHtmlAttribute(value);
+  return escapeHtml(value);
+}
+
 function safeSvgColor(value, fallback = "#4e83c7") {
+  const runtime = window.actCanvasRuntime;
+  if (runtime?.safeHexColor) return runtime.safeHexColor(value, fallback);
   const color = String(value || "").trim();
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color) ? color : fallback;
 }
@@ -3143,7 +3312,7 @@ function characterById(id) {
 }
 
 function createHistorySnapshot() {
-  syncCurrentStateToDocument();
+  commitStoryCanvasEdits();
   return JSON.stringify({
     activeProjectId: state.activeProjectId,
     projects: state.projects,
@@ -3566,7 +3735,7 @@ function syncCanvasChrome() {
           const count = item.type === "branch" ? item.nodes?.length || 0 : item.placements?.length || 0;
           return `
             <div class="canvas-menu-row ${item.id === state.activeCanvasId ? "active" : ""}">
-              <button class="canvas-menu-item" data-canvas-id="${item.id}">
+              <button class="canvas-menu-item" data-canvas-id="${safeAttr(item.id)}">
                 <span class="canvas-list-icon ${item.type}">
                   <svg viewBox="0 0 24 24">${
                     item.type === "branch"
@@ -3577,7 +3746,7 @@ function syncCanvasChrome() {
                 <span><strong>${escapeHtml(item.name)}</strong><small>${item.type === "branch" ? "分支" : "线性"} · ${count} 个节点</small></span>
                 ${item.id === state.activeCanvasId ? "<i>当前</i>" : ""}
               </button>
-              <button class="canvas-delete-icon" data-delete-canvas="${item.id}" aria-label="删除画布 ${escapeHtml(item.name)}">
+              <button class="canvas-delete-icon" data-delete-canvas="${safeAttr(item.id)}" aria-label="删除画布 ${escapeHtml(item.name)}">
                 <svg viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M8 7l1 13h6l1-13"/></svg>
               </button>
             </div>
@@ -3781,7 +3950,7 @@ function getDocumentTargetKind(sectionKey = getTextDocumentSectionKey()) {
 
 function buildTextDocumentContext(sectionKey = getTextDocumentSectionKey()) {
   if (!sectionKey) return null;
-  const workspace = currentWorkspaceDocument();
+  const workspace = workspaceDocumentForRead();
   if (sectionKey === "game:base") {
     const project = currentGameProject();
     return project ? { workspace, projectId: project.id } : null;
@@ -4014,7 +4183,7 @@ async function applySectionDocumentFromEditor() {
   try {
     deletionPreview = window.actCanvasRuntime.previewDocumentDeletions(
       kind,
-      currentWorkspaceDocument(),
+      workspaceDocumentForRead(),
       ctx,
       doc
     );
@@ -4146,7 +4315,6 @@ function applyCanvasFloatWindowState(renderLinearAsDocumentMid) {
 
 function render() {
   ensureActiveSelections();
-  persistState();
   syncProjectChrome();
   syncCanvasChrome();
   syncSectionChrome();
@@ -4254,7 +4422,7 @@ function render() {
         const project = currentProject();
         if (editor && targetKind && project && !editor.matches(":focus") && !state.docDirty) {
           editor.value = window.actCanvasRuntime.serializeDocument(targetKind, {
-            workspace: currentWorkspaceDocument(),
+            workspace: workspaceDocumentForRead(),
             projectId: project.id,
             canvasId: activeCanvas.id,
             projectKind: "story"
@@ -4608,6 +4776,7 @@ async function applyCurrentTemplate() {
   state.section = "game";
   state.gameSection = "base";
   closeDrawer();
+  persistState();
   render();
   showToast(`已将“${template.name}”应用到游戏世界观`);
 }
@@ -4622,6 +4791,7 @@ function createGameProjectAndOpen() {
   state.workspaceMode = "detail";
   state.section = "detail";
   closeDrawer();
+  persistState();
   render();
   showToast("已创建游戏文案工作区");
 }
@@ -5399,6 +5569,7 @@ function addChildGameMap() {
   project.game.activeMapId = map.id;
   state.activeGameMapPointId = null;
   touchGameProject(project);
+  persistState();
   render();
   showToast(`已创建${gameMapLevelLabel(level)}地图`);
 }
@@ -5420,6 +5591,7 @@ function addGameTimeSliceMap() {
   project.game.activeMapId = map.id;
   state.activeGameMapPointId = null;
   touchGameProject(project);
+  persistState();
   render();
   showToast("已创建时间切片地图");
 }
@@ -5449,6 +5621,7 @@ function addGameMapPoint() {
   map.points.push(point);
   state.activeGameMapPointId = point.id;
   touchGameProject(project);
+  persistState();
   render();
   showToast("地图点已添加");
 }
@@ -5465,6 +5638,7 @@ function deleteGameMapPoint(pointId) {
     state.activeGameMapPointId = map.points[0]?.id || null;
   }
   touchGameProject(project);
+  persistState();
   render();
   showToast("地图点已删除");
 }
@@ -5490,6 +5664,7 @@ function addGameCharacter() {
     arc: gameInput("character-arc")?.value.trim() || ""
   });
   touchGameProject(project);
+  persistState();
   render();
   showToast("人物已添加");
 }
@@ -5510,6 +5685,7 @@ function deleteGameCharacter(characterId) {
     });
   });
   touchGameProject(project);
+  persistState();
   render();
   showToast("人物已删除");
 }
@@ -5542,6 +5718,7 @@ function addGameStoryboard() {
   project.canvases.push(canvas);
   project.activeCanvasId = canvas.id;
   touchGameProject(project);
+  persistState();
   render();
   showToast("剧情画板已创建");
 }
@@ -5580,6 +5757,7 @@ function addGameStoryBlock() {
   });
   project.activeCanvasId = canvas.id;
   touchGameProject(project);
+  persistState();
   render();
   showToast("剧情条目已添加");
 }
@@ -5615,6 +5793,7 @@ function deleteGameStoryBlock(blockId) {
     });
   });
   touchGameProject(project);
+  persistState();
   render();
   showToast("剧情条目已删除");
 }
@@ -5716,7 +5895,7 @@ function renderBlockLibraryCard(block) {
   const selectionMode = state.bulkSelectionSection === "blocks";
   const selected = state.selectedBlockIds.includes(block.id);
   return `
-    <article class="block-library-card ${block.aiOptimization ? "ai-generated-card" : ""} ${selected ? "batch-selected" : ""}" data-library-block="${block.id}">
+    <article class="block-library-card ${block.aiOptimization ? "ai-generated-card" : ""} ${selected ? "batch-selected" : ""}" data-library-block="${safeAttr(block.id)}">
       <header>
         <div>
           <div class="block-library-labels">
@@ -5746,7 +5925,7 @@ function renderBlockLibraryCard(block) {
                   ({ canvas }) => `
                     <div class="block-usage-row">
                       <span><b>${escapeHtml(canvas.name)}</b><small>${canvas.type === "branch" ? "分支画布" : "线性画布"}</small></span>
-                      <button data-remove-block-use="${block.id}" data-remove-from-canvas="${canvas.id}">移除</button>
+                      <button data-remove-block-use="${safeAttr(block.id)}" data-remove-from-canvas="${safeAttr(canvas.id)}">移除</button>
                     </div>
                   `
                 )
@@ -5755,13 +5934,13 @@ function renderBlockLibraryCard(block) {
         }
       </div>
       <footer>
-        <button class="secondary-button" data-edit-library-block="${block.id}">编辑内容</button>
+        <button class="secondary-button" data-edit-library-block="${safeAttr(block.id)}">编辑内容</button>
         <button
           class="secondary-button"
-          data-add-library-block="${block.id}"
+          data-add-library-block="${safeAttr(block.id)}"
           ${!activeCanvas || usedHere ? "disabled" : ""}
         >${usedHere ? "当前画布已使用" : "加入当前画布"}</button>
-        <button class="danger-button" data-delete-library-block="${block.id}">彻底删除</button>
+        <button class="danger-button" data-delete-library-block="${safeAttr(block.id)}">彻底删除</button>
       </footer>
     </article>
   `;
@@ -5800,6 +5979,7 @@ function createLibraryBlock() {
     theory: "未标记",
     notes: ""
   });
+  persistState();
   render();
   openDrawer(id);
 }
@@ -5830,6 +6010,7 @@ function addLibraryBlockToCurrentCanvas(blockId) {
     order: canvas.placements.length
   });
   loadActiveCanvas();
+  persistState();
   render();
   showToast(`已加入《${canvas.name}》`);
 }
@@ -5902,7 +6083,7 @@ function renderCharacterCard(character) {
           selectionMode
             ? renderBatchSelectionToggle("character", character.id, selected, character.name)
             : `
-              <button class="icon-button" data-edit-character="${character.id}" aria-label="编辑${escapeHtml(character.name)}">
+              <button class="icon-button" data-edit-character="${safeAttr(character.id)}" aria-label="编辑${escapeHtml(character.name)}">
                 <svg viewBox="0 0 24 24"><path d="m4 20 4-1 11-11-3-3L5 16zM14 7l3 3"/></svg>
               </button>
             `
@@ -5925,7 +6106,7 @@ function renderCharacterCard(character) {
             .map((block) => `<i class="${block.characters.includes(character.id) ? "active" : ""}" title="${escapeHtml(block.title)}"></i>`)
             .join("")}
         </div>
-        <button data-character-lane="${character.id}">在画布中查看动线</button>
+        <button data-character-lane="${safeAttr(character.id)}">在画布中查看动线</button>
       </footer>
     </article>
   `;
@@ -6618,7 +6799,7 @@ async function runAiOptimization() {
     validateAiConfig(config);
     state.aiConfigDraft = config;
     window.actCanvasRuntime.saveAiConfig(config);
-    const document = currentWorkspaceDocument();
+    const document = workspaceDocumentForRead();
     const project = document.projects.find((item) => item.id === state.activeProjectId);
     const sourceCanvas = project?.canvases.find((canvas) => canvas.id === state.aiSourceCanvasId);
     if (!project || !sourceCanvas) throw new Error("请选择需要优化的来源画布");
@@ -6649,7 +6830,7 @@ async function runAiOptimization() {
       focusedAct: state.focusedAct
     };
     const keepEditingContext = state.aiTaskMinimized;
-    const sourceProjectBefore = currentWorkspaceDocument().projects.find(
+    const sourceProjectBefore = workspaceDocumentForRead().projects.find(
       (item) => item.id === input.projectId
     );
     const existingCanvasIds = new Set(
@@ -6657,7 +6838,7 @@ async function runAiOptimization() {
     );
     const historySnapshot = createHistorySnapshot();
     const nextDocument = window.actCanvasRuntime.applyAiOptimization(
-      currentWorkspaceDocument(),
+      workspaceDocumentForRead(),
       input,
       response.optimization,
       config.model
@@ -6666,6 +6847,7 @@ async function runAiOptimization() {
     if (state.history.length > 50) state.history.shift();
     state.redoHistory = [];
     applyWorkspaceDocument(nextDocument);
+    persistState();
     const resultProject = state.projects.find((item) => item.id === input.projectId);
     const resultCanvas = resultProject?.canvases.find(
       (canvas) => !existingCanvasIds.has(canvas.id)
@@ -6718,14 +6900,14 @@ async function runAiOptimization() {
 function renderNoteCard(note) {
   const date = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric" }).format(new Date(note.updatedAt));
   return `
-    <article class="note-card" data-note-card="${note.id}" data-note-category="${escapeHtml(note.category)}">
+    <article class="note-card" data-note-card="${safeAttr(note.id)}" data-note-category="${escapeHtml(note.category)}">
       <header>
         <span class="note-category">${escapeHtml(note.category)}</span>
         ${note.pinned ? '<svg class="pin-icon" viewBox="0 0 24 24"><path d="m9 4 6 6M7 12l5 5M14 3l7 7-4 1-6 6-1 4-7-7 4-1 6-6z"/></svg>' : ""}
       </header>
       <h2>${escapeHtml(note.title)}</h2>
       <p>${escapeHtml(note.content)}</p>
-      <footer><span>更新于 ${date}</span><button data-edit-note="${note.id}">打开笔记</button></footer>
+      <footer><span>更新于 ${date}</span><button data-edit-note="${safeAttr(note.id)}">打开笔记</button></footer>
     </article>
   `;
 }
@@ -6814,8 +6996,18 @@ function renderBranchCanvas() {
   const selected = selectedBranchPath();
   const selectedNodeIds = new Set(selected.nodes.map((node) => node.id));
   const selectedEdgeIds = new Set(selected.edges.map((edge) => edge.id));
-  const maxLane = Math.max(0, ...state.branchNodes.map((node) => node.lane || 0));
-  const maxStep = Math.max(0, ...state.branchNodes.map((node) => node.step || 0));
+  const renderBudget = window.actCanvasRuntime.branchCanvasRenderBudget(
+    state.branchNodes.length,
+    state.branchEdges.length
+  );
+  const branchNodesForRender = state.branchNodes.slice(0, renderBudget.nodeLimit);
+  const renderedNodeIds = new Set(branchNodesForRender.map((node) => node.id));
+  const nodeById = new Map(branchNodesForRender.map((node) => [node.id, node]));
+  const branchEdgesForRender = state.branchEdges
+    .filter((edge) => renderedNodeIds.has(edge.from) && renderedNodeIds.has(edge.to))
+    .slice(0, renderBudget.edgeLimit);
+  const maxLane = Math.max(0, ...branchNodesForRender.map((node) => node.lane || 0));
+  const maxStep = Math.max(0, ...branchNodesForRender.map((node) => node.step || 0));
   const maxBoundary = Math.max(0, ...state.branchActBreaks);
   const layoutMaxStep = Math.max(maxStep, maxBoundary);
   const graphWidth = Math.max(1040, 220 + (layoutMaxStep + 1) * BRANCH_STEP_WIDTH);
@@ -6851,9 +7043,10 @@ function renderBranchCanvas() {
             <span>当前体验路径</span>
             <div>
               ${selected.nodes
+                .slice(0, renderBudget.pathButtonLimit)
                 .map((node, index) => {
                   const block = branchNodeBlock(node);
-                  return `<button data-focus-branch-node="${node.id}">${index + 1}. ${escapeHtml(block?.title || "未命名节点")}</button>`;
+                  return `<button data-focus-branch-node="${safeAttr(node.id)}">${index + 1}. ${escapeHtml(block?.title || "未命名节点")}</button>`;
                 })
                 .join("<i>→</i>")}
             </div>
@@ -6928,10 +7121,10 @@ function renderBranchCanvas() {
                   <path d="M 0 0 L 10 5 L 0 10 z"></path>
                 </marker>
               </defs>
-              ${state.branchEdges
+              ${branchEdgesForRender
                 .map((edge) => {
-                  const from = state.branchNodes.find((node) => node.id === edge.from);
-                  const to = state.branchNodes.find((node) => node.id === edge.to);
+                  const from = nodeById.get(edge.from);
+                  const to = nodeById.get(edge.to);
                   if (!from || !to) return "";
                   const x1 = BRANCH_NODE_LEFT + BRANCH_NODE_WIDTH + from.step * BRANCH_STEP_WIDTH;
                   const y1 = BRANCH_ACT_HEADER_HEIGHT + 70 + from.lane * 190;
@@ -6942,7 +7135,7 @@ function renderBranchCanvas() {
                   return `
                     <path
                       class="branch-edge ${active ? "active" : ""}"
-                      data-edge-path="${edge.id}"
+                      data-edge-path="${safeAttr(edge.id)}"
                       data-edge-from="${edge.from}"
                       data-edge-to="${edge.to}"
                       d="M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}"
@@ -6957,7 +7150,7 @@ function renderBranchCanvas() {
                 })
                 .join("")}
             </svg>
-            ${state.branchNodes
+            ${branchNodesForRender
               .map((node) =>
                 renderBranchNodeCard(node, selectedNodeIds.has(node.id), {
                   left: BRANCH_NODE_LEFT + node.step * BRANCH_STEP_WIDTH,
@@ -6965,6 +7158,11 @@ function renderBranchCanvas() {
                 })
               )
               .join("")}
+            ${
+              renderBudget.truncated
+                ? `<div class="branch-render-limit" data-branch-render-limit>仅渲染前 ${renderBudget.renderedNodeCount} / ${renderBudget.totalNodeCount} 个节点以保持性能</div>`
+                : ""
+            }
           </div>
         `
         : `
@@ -6997,7 +7195,7 @@ function renderBranchNodeCard(node, isSelected, position) {
   return `
     <article
       class="branch-node ${node.kind || "story"} ${block?.aiOptimization ? "ai-generated-card" : ""} ${isSelected ? "on-path" : "off-path"} ${state.selectedBranchNodeId === node.id ? "selected" : ""}"
-      data-branch-node="${node.id}"
+      data-branch-node="${safeAttr(node.id)}"
       data-node-step="${node.step}"
       draggable="true"
       style="left:${position.left}px;top:${position.top}px"
@@ -7014,7 +7212,7 @@ function renderBranchNodeCard(node, isSelected, position) {
               ${outgoing
                 .map(
                   (edge) => `
-                    <button class="${(state.branchRouteSelections[node.id] || outgoing[0].id) === edge.id ? "active" : ""}" data-route-edge="${edge.id}">
+                    <button class="${(state.branchRouteSelections[node.id] || outgoing[0].id) === edge.id ? "active" : ""}" data-route-edge="${safeAttr(edge.id)}">
                       ${escapeHtml(edge.label || "选择此路线")}
                     </button>
                   `
@@ -7024,9 +7222,9 @@ function renderBranchNodeCard(node, isSelected, position) {
           : ""
       }
       <footer>
-        <button data-edit-branch-block="${node.id}">编辑</button>
-        <button data-add-after="${node.id}">＋ 后续</button>
-        <button data-create-choice="${node.id}">分支</button>
+        <button data-edit-branch-block="${safeAttr(node.id)}">编辑</button>
+        <button data-add-after="${safeAttr(node.id)}">＋ 后续</button>
+        <button data-create-choice="${safeAttr(node.id)}">分支</button>
       </footer>
     </article>
   `;
@@ -7055,7 +7253,7 @@ function bindBranchInteractions() {
     if (!project || !canvas || canvas.type !== "branch" || !nodeId) return false;
     try {
       const beforeSteps = new Map(state.branchNodes.map((node) => [node.id, node.step]));
-      const nextDocument = window.actCanvasRuntime.execute(currentWorkspaceDocument(), {
+      const nextDocument = window.actCanvasRuntime.execute(workspaceDocumentForRead(), {
         type: "move-branch-node",
         projectId: project.id,
         canvasId: canvas.id,
@@ -7205,6 +7403,7 @@ function bindBranchInteractions() {
       if (!edge) return;
       pushHistory();
       state.branchRouteSelections[edge.from] = edge.id;
+      persistState();
       render();
     });
   });
@@ -7232,7 +7431,7 @@ function renderMacro() {
             return `<i style="height:${height}px;opacity:${block ? 1 : 0.22}"></i>`;
           }).join("");
           return `
-            <article class="macro-act" data-focus-act="${actIndex}" style="--act-color:${act.color}">
+            <article class="macro-act" data-focus-act="${actIndex}" style="--act-color:${safeSvgColor(act.color)}">
               <button class="macro-edit-button" data-edit-act="${actIndex}" title="编辑${escapeHtml(actLabel(actIndex))}">
                 <svg viewBox="0 0 24 24"><path d="m4 20 4-1 11-11-3-3L5 16zM14 7l3 3"/></svg>
               </button>
@@ -7276,7 +7475,7 @@ function renderActColumn(act, actIndex) {
   const emptyCount = Math.max(0, act.capacity - blocks.length);
   const visibleEmptyCount = Math.min(emptyCount, 2);
   return `
-    <section class="act-column" data-act="${actIndex}" style="--act-color:${act.color}">
+    <section class="act-column" data-act="${actIndex}" style="--act-color:${safeSvgColor(act.color)}">
       <header class="act-header">
         <div class="act-kicker"><span>ACT ${String(actIndex + 1).padStart(2, "0")}</span><strong>${blocks.length}/${act.capacity}</strong></div>
         <div class="act-title-row">
@@ -7326,8 +7525,8 @@ function renderPlotCard(block, act) {
     <article
       class="plot-card ${block.aiOptimization ? "ai-generated-card" : ""} ${isDimmed ? "dimmed" : ""} ${isHighlighted ? "highlighted" : ""} ${isTheoryHighlighted ? "theory-highlighted" : ""}"
       draggable="true"
-      data-block-id="${block.id}"
-      style="--act-color:${act.color}"
+      data-block-id="${safeAttr(block.id)}"
+      style="--act-color:${safeSvgColor(act.color)}"
     >
       <div class="card-topline">
         <span class="sequence">SCENE ${String(sequence).padStart(2, "0")}</span>
@@ -7473,11 +7672,11 @@ function renderMicro() {
   const blocks = blocksForAct(state.focusedAct);
   els.stage.innerHTML = `
     ${renderStoryHeader()}
-    <div class="micro-shell" style="--act-color:${act.color}">
+    <div class="micro-shell" style="--act-color:${safeSvgColor(act.color)}">
       <nav class="act-index">
         <h3>故事结构</h3>
         ${state.acts.map((item, index) => `
-          <button class="${index === state.focusedAct ? "active" : ""}" data-micro-act="${index}" style="--act-color:${item.color}">
+          <button class="${index === state.focusedAct ? "active" : ""}" data-micro-act="${index}" style="--act-color:${safeSvgColor(item.color)}">
             <strong>${escapeHtml(actLabel(index))} · ${escapeHtml(item.title)}</strong>
             <span>${blocksForAct(index).length} 个已写节拍</span>
           </button>
@@ -7526,7 +7725,7 @@ function renderMicroCard(block, index) {
     })
     .join("");
   return `
-    <article class="micro-card ${block.aiOptimization ? "ai-generated-card" : ""}" data-micro-block="${block.id}">
+    <article class="micro-card ${block.aiOptimization ? "ai-generated-card" : ""}" data-micro-block="${safeAttr(block.id)}">
       <div class="micro-sequence">${String(index + 1).padStart(2, "0")}</div>
       <div class="micro-main">
         <div class="micro-title-row"><h3>${escapeHtml(block.title)}</h3>${aiGeneratedBadge(block)}</div>
@@ -7556,7 +7755,7 @@ function renderMinimap() {
   els.minimapContent.innerHTML = state.acts
     .map((act, index) => {
       const count = Math.max(2, Math.min(act.capacity, 10));
-      return `<div class="mini-act" style="--act-color:${act.color}">${Array.from({ length: count }, () => "<i></i>").join("")}</div>`;
+      return `<div class="mini-act" style="--act-color:${safeSvgColor(act.color)}">${Array.from({ length: count }, () => "<i></i>").join("")}</div>`;
     })
     .join("");
 }
@@ -7711,6 +7910,7 @@ function saveCanvas() {
   closeDrawer();
   state.section = "canvas";
   state.view = "mid";
+  persistState();
   render();
   showToast(`已创建${canvas.type === "branch" ? "分支" : "线性"}画布《${name}》`);
 }
@@ -8131,6 +8331,7 @@ function extractSelectedPath() {
   loadActiveCanvas();
   closeDrawer();
   state.view = "mid";
+  persistState();
   render();
   showToast(`已提取为线性画布《${canvas.name}》`);
 }
@@ -8210,6 +8411,7 @@ function saveProject() {
     project.name = name;
     project.logline = els.projectLoglineInput.value.trim();
     closeProjectModal();
+    persistState();
     render();
     showToast("作品设置已保存");
     return;
@@ -8238,6 +8440,7 @@ function saveProject() {
   state.workspaceMode = "detail";
   state.section = "detail";
   closeProjectModal();
+  persistState();
   render();
   showToast(`已创建《${name}》`);
 }
@@ -8319,7 +8522,7 @@ function exportStoryManuscript() {
     showToast("请先创建作品和画布");
     return;
   }
-  syncCurrentStateToDocument();
+  commitStoryCanvasEdits();
   const manuscript = window.actCanvasRuntime.generateManuscript(project, canvas);
   const filename = `${safeFilenamePart(project.name)}-${safeFilenamePart(canvas.name)}-故事文稿.md`;
   downloadTextFile(manuscript, filename, "text/markdown;charset=utf-8");
@@ -8409,6 +8612,7 @@ async function importWorkspaceBackup(file) {
   state.hubSpace = gameProjectCount ? "game" : storyProjectCount ? "story" : "templates";
   state.section = "home";
   state.view = "mid";
+  persistState();
   render();
   showToast(`已新增 ${projectCount} 个项目${templateCount ? `和 ${templateCount} 个模板` : ""}`);
 }
@@ -8588,6 +8792,7 @@ function saveCharacter() {
     state.characters.push({ id: `character-${Date.now()}`, ...values });
   }
   closeCharacterModal();
+  persistState();
   render();
   showToast(existing ? "角色档案已更新" : "角色已创建");
 }
@@ -8646,6 +8851,7 @@ function saveNote() {
     state.notes.push({ id: `note-${Date.now()}`, ...values });
   }
   closeNoteModal();
+  persistState();
   render();
   showToast(existing ? "笔记已更新" : "笔记已创建");
 }
@@ -8656,6 +8862,7 @@ function deleteNote() {
   pushHistory();
   state.notes = state.notes.filter((item) => item.id !== note.id);
   closeNoteModal();
+  persistState();
   render();
   showToast("笔记已删除");
 }
@@ -8678,6 +8885,7 @@ function createBlock(actIndex) {
     theory: "未标记",
     notes: ""
   });
+  persistState();
   render();
   openDrawer(id);
 }
@@ -8756,12 +8964,14 @@ function openDrawer(blockId, branchNodeId = null) {
   els.detailDrawer.classList.add("open");
   els.detailDrawer.setAttribute("aria-hidden", "false");
   els.drawerGuard.hidden = false;
+  window.actCanvasRuntime.setRegionInert(els.detailDrawer, false);
 }
 
 function closeDrawer() {
   els.detailDrawer.classList.remove("open");
   els.detailDrawer.setAttribute("aria-hidden", "true");
   els.drawerGuard.hidden = true;
+  window.actCanvasRuntime.setRegionInert(els.detailDrawer, true);
   state.editingId = null;
   state.editingBranchNodeId = null;
 }
@@ -8805,6 +9015,7 @@ function saveDrawer() {
   const stateBlock = state.blocks.find((item) => item.id === block.id);
   if (stateBlock && stateBlock !== block) Object.assign(stateBlock, block);
   closeDrawer();
+  persistState();
   render();
   showToast("剧情块已保存");
 }
@@ -8830,6 +9041,7 @@ function moveBlock(sourceId, targetId, position = "before") {
     state.acts[targetAct].capacity = targetActBlocks.length;
   }
   rebuildBlockOrder(sourceAct, targetAct, sourceActBlocks, targetActBlocks);
+  persistState();
   render();
   showToast("剧情顺序已调整");
 }
@@ -8849,6 +9061,7 @@ function moveBlockToAct(sourceId, targetAct) {
     state.acts[targetAct].capacity = newBlocks.length;
   }
   rebuildBlockOrder(oldAct, targetAct, oldBlocks, newBlocks);
+  persistState();
   render();
   showToast(`已移动到${actLabel(targetAct)}`);
 }
@@ -9011,7 +9224,7 @@ function renderStructureActList() {
   els.structureActList.innerHTML = state.acts
     .map(
       (act, index) => `
-        <div class="structure-act-row" style="--act-color:${act.color}">
+        <div class="structure-act-row" style="--act-color:${safeSvgColor(act.color)}">
           <div class="structure-act-row-copy">
             <strong>${escapeHtml(actLabel(index))} · ${escapeHtml(act.title)}</strong>
             <span>${actUsageCount(index)} 个${currentCanvas()?.type === "branch" ? "节点" : "剧情块"} · 容量 ${act.capacity}</span>
@@ -9073,6 +9286,7 @@ function undo() {
   state.redoHistory.push(createHistorySnapshot());
   restoreHistorySnapshot(snapshot);
   closeDrawer();
+  persistState();
   render();
   showToast("已撤销上一步");
 }
@@ -9087,6 +9301,7 @@ function redo() {
   state.history.push(createHistorySnapshot());
   restoreHistorySnapshot(snapshot);
   closeDrawer();
+  persistState();
   render();
   showToast("已重做上一步");
 }
@@ -9248,6 +9463,9 @@ document.querySelectorAll("[data-workspace-action]").forEach((button) => {
       els.workspaceMenu.hidden = true;
       els.workspaceImportInput.click();
     }
+    if (action === "export-vault") void exportWorkspaceVault();
+    if (action === "switch-vault-mode") void activateVaultAuthority();
+    if (action === "switch-legacy-mode") void switchToLegacyMode();
   });
 });
 
@@ -9489,7 +9707,7 @@ async function applyCanvasDocumentFromEditor() {
     try {
       deletionPreview = window.actCanvasRuntime.previewDocumentDeletions(
         targetKind,
-        currentWorkspaceDocument(),
+        workspaceDocumentForRead(),
         context,
         doc
       );
@@ -9788,6 +10006,43 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void window.actCanvasRuntime.flush();
 });
 
+if (els.vaultConflictBanner) {
+  els.vaultConflictBanner.addEventListener("click", () => {
+    const conflict = window.actCanvasRuntime.vault.getState().sync?.conflict;
+    if (conflict?.conflicts?.length) openVaultConflictModal(conflict);
+  });
+}
+
+document.querySelectorAll("[data-vault-conflict-action]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const action = button.dataset.vaultConflictAction;
+    if (action) void resolveVaultConflict(action);
+  });
+});
+
+document.querySelectorAll("[data-vault-export-action]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const action = button.dataset.vaultExportAction;
+    closeVaultExportWarningModal();
+    if (action === "confirm") void exportWorkspaceVault(true);
+  });
+});
+
+window.addEventListener("actcanvas-vault-state", (event) => {
+  if (event.detail) applyVaultRuntimeState(event.detail);
+  else updateVaultUiState();
+});
+
+if (typeof window.actCanvasRuntime.onVaultDocumentRefresh === "function") {
+  window.actCanvasRuntime.onVaultDocumentRefresh((document) => {
+    applyVaultDocumentRefresh(document);
+  });
+}
+
+if (els.detailDrawer) {
+  window.actCanvasRuntime.setRegionInert(els.detailDrawer, true);
+}
+
 window.addEventListener("beforeunload", (event) => {
   if (!window.actCanvasRuntime.hasPendingChanges()) return;
   event.preventDefault();
@@ -9795,28 +10050,33 @@ window.addEventListener("beforeunload", (event) => {
 });
 
 render();
-if (state.recoveryRequired) openRecoveryModal();
-if (pendingJadeUpgradeSnapshot && !state.recoveryRequired) {
-  const snapshotDocument = pendingJadeUpgradeSnapshot;
-  pendingJadeUpgradeSnapshot = null;
-  void (async () => {
-    try {
-      await window.actCanvasRuntime.createSnapshot(snapshotDocument, "玉佩副本剧情更新前");
-    } catch (error) {
+updateVaultUiState();
+if (state.recoveryRequired) {
+  openRecoveryModal();
+} else {
+  if (persistState()) void window.actCanvasRuntime.flush();
+  if (pendingJadeUpgradeSnapshot) {
+    const snapshotDocument = pendingJadeUpgradeSnapshot;
+    pendingJadeUpgradeSnapshot = null;
+    void (async () => {
+      try {
+        await window.actCanvasRuntime.createSnapshot(snapshotDocument, "玉佩副本剧情更新前");
+      } catch (error) {
+        lastSaveError = error;
+        showToast("玉佩副本已更新，但更新前快照创建失败");
+      }
+      const historyAdded = addJadeHistoryCanvasFromWorkspace(snapshotDocument);
+      if (historyAdded) {
+        loadActiveProject();
+        render();
+        showToast("已保留更新前的“玉门余烬 · 历史画布”");
+      }
+      if (persistState()) await window.actCanvasRuntime.flush();
+    })();
+  } else {
+    void ensureJadeHistoryCanvas().catch((error) => {
       lastSaveError = error;
-      showToast("玉佩副本已更新，但更新前快照创建失败");
-    }
-    const historyAdded = addJadeHistoryCanvasFromWorkspace(snapshotDocument);
-    if (historyAdded) {
-      loadActiveProject();
-      render();
-      showToast("已保留更新前的“玉门余烬 · 历史画布”");
-    }
-    if (persistState()) await window.actCanvasRuntime.flush();
-  })();
-} else if (!state.recoveryRequired) {
-  void ensureJadeHistoryCanvas().catch((error) => {
-    lastSaveError = error;
-    showToast("历史画布自动恢复失败，请从历史快照恢复");
-  });
+      showToast("历史画布自动恢复失败，请从历史快照恢复");
+    });
+  }
 }

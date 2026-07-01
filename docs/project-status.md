@@ -3,7 +3,8 @@
 ## 当前架构状态
 
 - 项目仍是单机、本地优先、单用户工作流，核心数据落在浏览器本地存储。
-- 现有分层保持稳定：`app.js` 负责 UI 和交互外壳，`src/application` 负责命令与保存协调，`src/domain` 负责类型与一致性规则，`src/persistence` 负责迁移和 IndexedDB 持久化。
+- 现有分层保持稳定：`app.js` 负责 UI 和交互外壳，`src/application` 负责命令与保存协调，`src/domain` 负责类型与一致性规则，`src/persistence` 负责迁移和 IndexedDB 持久化；**Vault 集成**（`src/vault`、`src/bootstrap`、`src/infrastructure`）提供 Markdown 权威模式与 legacy 导出，不改变默认 IndexedDB 模式。
+- 顶栏与工作区菜单显示当前权威源（IndexedDB 或 Markdown Vault）。
 - 当前游戏内容能力已经进入正式模板化方向，不再是临时分支功能；新增的欧美历史参考内容属于“游戏文案模板能力”的一部分。
 - 现阶段更适合继续做模板、导出和校验增强，不建议把新业务逻辑继续堆进 `app.js`。
 
@@ -26,7 +27,8 @@ npm run check
 - `app.js` 仍然很大，UI 相关改动容易带来回归，尤其是导出、选择器和保存流程。
 - IndexedDB 迁移和恢复链路对旧数据最敏感，任何 schema 改动都要考虑向后兼容。
 - E2E 覆盖了关键交互，但对细粒度文案和模板内容的覆盖仍有限。
-- 游戏文案模板能力已经扩展到欧美历史参考内容，后续若继续增长，需注意模板边界不要回流成引擎逻辑。
+- File System Access 目录写入仅在支持的浏览器可用；其他环境回退为文件包下载 + 内存测试适配器。
+- Vault 模式与 legacy 模式切换需要用户明确操作；ADR-0002 仍为提议状态，未自行标记为已接受。
 
 ## 渐进处理顺序
 

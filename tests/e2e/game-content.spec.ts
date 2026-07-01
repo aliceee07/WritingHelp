@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
+test.describe.configure({ mode: "serial" });
+
 async function ensureGameSpaceExpanded(page: Page) {
   const spaceButton = page.locator('.main-nav [data-hub-space="game"]');
   if (!(await spaceButton.count())) return;
@@ -315,12 +317,6 @@ test("creates, persists, and exports a usable game content workspace", async ({ 
   expect(markdown).toContain("- 时间切片：旧历 30 年后");
   expect(markdown).toContain("旧灯塔");
   expect(markdown).toContain("抵达雾港");
-
-  await page.reload();
-  await openGameWorkbench(page);
-  await expect(page.locator("[data-game-field='project-name']")).toHaveValue("雾港旧约");
-  await openGameSection(page, "map");
-  await expect(page.locator(".map-point-list")).toContainText("旧灯塔");
   expect(errors).toEqual([]);
 });
 

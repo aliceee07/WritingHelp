@@ -1,3 +1,4 @@
+import { assertMigratableSchemaVersion } from "../domain/schema-version";
 import type {
   BranchCanvas,
   GameProject,
@@ -210,6 +211,7 @@ function normalizeTemplate(template: LegacyTemplate, index: number, now: string)
 }
 
 export function migrateWorkspaceDocument(input: unknown, now = new Date().toISOString()): WorkspaceDocument {
+  assertMigratableSchemaVersion(input);
   if (!input || typeof input !== "object") throw new Error("工作区必须是对象");
   const source = structuredClone(input) as Partial<WorkspaceDocument> & {
     projects?: LegacyProject[];

@@ -15,16 +15,25 @@
 
 `SaveCoordinator` 的行为：
 
-1. 忽略内容完全相同的重复渲染。
+1. 忽略内容完全相同的重复请求（含仅重绘触发的重复提交）。
 2. 为有效变化分配递增 revision。
 3. 120ms 防抖，合并短时间连续输入。
 4. 写入严格串行，后来的版本不会被较早的异步写入覆盖。
 5. 写入失败时保留待保存文档，状态显示为失败。
 6. 页面隐藏时主动 flush；仍有待保存内容时触发离开确认。
 
+触发边界（2026-06 状态纯化后）：
+
+- **不会**请求保存：`render()`、导航、缩放、切换视图/面板、选择分支节点、打开/关闭分析层。
+- **会**请求保存：`persistState()` 与 `executeWorkspaceCommand()` 完成路径；作品/画布切换前保存当前缓冲；模板与游戏字段 `input`/`change`；显式导出前校验；用户点击失败状态的保存指示器触发 `flush()`。
+
+`persistState()` 在写入前先调用 `commitStoryCanvasEdits()`，把戏剧画布 UI 缓冲同步进 `projects[]`。`currentWorkspaceDocument()` 本身不修改任何对象。
+
 ## 旧数据迁移
 
 启动时优先读取 IndexedDB。只有不存在正式工作区时，才读取历史 `localStorage` v6-v3 键并迁移到 schema v8。
+
+**高于当前支持版本的 `schemaVersion` 会立即失败**，不会把未来 schema 静默降级为 8。迁移入口为 `migrateWorkspaceDocument()`，写前调用 `assertMigratableSchemaVersion()`。
 
 迁移会：
 
@@ -37,6 +46,12 @@
 - 在保存前运行完整不变量校验。
 
 应用不再向 `localStorage` 写业务数据。
+
+## DOM 与外部输入安全
+
+- 工作区实体 ID、名称、颜色进入 HTML 属性前须经 `escapeHtmlAttribute` / `safeHexColor`（`src/ui/dom/safe-dom.ts`，运行时暴露为 `actCanvasRuntime.escapeHtmlAttribute` 等）。
+- Markdown 预览默认转义原始 HTML，不执行用户正文中的标签。
+- 分支/线性文档中的隐藏 `<!--node:ID-->` / `<!--block:ID-->` / `<!--edge:ID-->` 在解析时走 strict ID 校验，恶意 ID 不会写回工作区。
 
 ## 损坏数据
 
@@ -71,3 +86,45 @@ IndexedDB 初始化失败时保存状态显示“不可用”，不会显示虚�
 - 完整工作区文档
 
 导入不会直接覆盖当前状态。文件必须可解析、可迁移并通过校验，用户确认后才会创建快照并替换。
+
+## Markdown Vault 工作区（实验性实现）
+
+> **生产环境当前仅支持 ZIP 导出。** Vault 权威模式、目录写入、冲突 UI 与可恢复写入均为实验性实现；功能开关关闭期间不得视为已支持 Vault 权威模式。
+
+除默认 **IndexedDB 权威模式**（`legacy-indexeddb`）外，代码库包含实验性 **Vault 权威模式**（`vault`，默认关闭）：
+
+| 模式 | 业务权威源 | IndexedDB 角色 |
+|------|------------|----------------|
+| `legacy-indexeddb` | `actcanvas` 数据库 `workspace.current` | 完整工作区 JSON |
+| `vault`（实验性，开关关闭） | 用户 Vault 目录内 Markdown（或测试用 fake-fs） | `actcanvas-vault-cache` 仅保存可重建缓存与目录句柄 |
+
+### Legacy 导出 Vault（生产可用：ZIP）
+
+工作区菜单「导出为 Markdown Vault」流程：
+
+1. 为当前 IndexedDB 工作区创建恢复快照。
+2. 内存生成 `VaultFileSet` 并做语义 round-trip 校验。
+3. **生产路径**：打包为 ZIP 下载（`createVaultZipBlob` / `downloadVaultZip`）。
+4. 浏览器目录写入仅在实验开关开启时可用；任一步语义校验失败则不宣称成功。
+
+### Vault 模式保存（实验性）
+
+- 业务命令仍经 `executeWorkspaceCommand` 与 `persistState()`。
+- Vault 模式下 `save()` 提交 **Vault unit of work**（带 expected hash、journal 与 `.actcanvas/recovery` 持久化），成功后更新 `actcanvas-vault-cache`。
+- **受管文件**（`项目/`、`游戏/`、`模板/`、`.canvas`）与 **保留文件**（`.obsidian/`、`attachments/`、普通 Markdown）严格分离；保留文件永不进入 managed delete/update。
+- 不在 Vault 模式向 `workspace.current` 写入第二份业务权威文档。
+
+### 外部变化与冲突（实验性）
+
+- 无本地 dirty：合法外部修改自动重新解析并刷新 UI。
+- 有本地 dirty：显示冲突横幅与三按钮（接受外部 / 保存本地副本 / 覆盖外部）。
+- 磁盘 Markdown 非法：保留最后有效内存状态；**接受外部**必须解析成功否则失败。
+- 覆盖外部以当前磁盘 hash 建立新事务（`overwriteExternal`）。
+- 文件重命名：按实体 ID 更新索引（路径非身份）。
+- 外部删除：等待用户确认语义删除。
+
+### 缓存恢复
+
+删除 `actcanvas-vault-cache` 后，实验性 Vault 模式可从已打开的目录或测试 FileSet 重新 `refreshFromVault()` 重建 UI 状态。部分写入失败时 journal 持久化到 `.actcanvas/recovery/pending-journal.json`，重启后可回滚恢复。
+
+顶栏 **权威源** 指示器与工作区菜单 **权威数据源** 行反映当前模式；开关关闭时 Vault 权威切换入口隐藏。

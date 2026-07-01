@@ -61,8 +61,25 @@ application/        domain/          persistence/
 - 侧边栏作品树展开状态（`expandedNav`，会话级，不持久化）。
 - 撤销/重做历史。
 - 保存状态与错误。
+- 戏剧画布 UI 编辑缓冲（`state.blocks`、`state.acts`、`state.branchNodes` 等）：从 `projects[]` 载入，仅在显式提交或命令入口写回。
 
-导航 DOM 约定与折叠树交互见 `docs/ui-design-guidelines.md`。
+### 戏剧画布单向同步
+
+`src/application/workspace/story-canvas-session.ts` 定义 story 画布的 UI 镜像与 `Project` 文档之间的唯一写入方向：
+
+```text
+loadActiveProject / loadActiveCanvas   projects[] ──read──> UI mirror
+commitStoryCanvasViewToProject         UI mirror  ──write─> projects[]  (显式)
+workspaceWithStoryCanvasView             UI mirror  ──project──> 只读克隆 (序列化/预览)
+```
+
+`render()`、`currentWorkspaceDocument()` 和选择器不得调用 `commitStoryCanvasViewToProject` 或 `persistState()`。导航、缩放、切换视图与普通重绘不会递增 `revision`。
+
+显式保存与命令路径：
+
+- `persistState()`：先 `commitStoryCanvasEdits()`，再校验并请求 `SaveCoordinator`。
+- `executeWorkspaceCommand()`：提交当前 UI 缓冲、执行命令、`applyWorkspaceDocument()`，再 `persistState()`。
+- 切换作品/画布、导出、模板与游戏字段编辑等入口自行调用 `persistState()`，不依赖 `render()`。
 
 恢复快照独立存储，不嵌入工作区文档。
 

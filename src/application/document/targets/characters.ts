@@ -1,5 +1,6 @@
 import type { DocumentIssue, DocumentTarget } from "../framework";
 import { registerDocumentTarget } from "../framework";
+import { rejectUnsafeDocumentId } from "../external-id-validation";
 import { escapeDocumentText, unescapeDocumentText } from "../document-text";
 import type { Character, GameProject, Project, WorkspaceDocument } from "../../../domain/types";
 
@@ -24,6 +25,7 @@ export interface CharactersDocumentContext {
 }
 
 const TITLE = "角色";
+const DEFAULT_CHARACTER_COLORS = ["#4e83c7", "#e56f56", "#7458d8", "#769616", "#c39a38", "#3f8f78"];
 const FIELD_ROLE = "定位";
 const FIELD_GOAL = "外在目标";
 const FIELD_CONFLICT = "内在冲突";
@@ -120,6 +122,12 @@ export function parseCharactersDocument(markdown: string): {
         issues.push({ message: "角色小节缺少名称", line: lineNumber });
       }
       const characterId = marker && marker[1].trim() ? marker[1].trim() : undefined;
+      if (
+        characterId &&
+        !rejectUnsafeDocumentId(characterId, "角色 ID", lineNumber, issues)
+      ) {
+        continue;
+      }
       currentCharacter = {
         id: characterId,
         name: characterName,
@@ -223,7 +231,7 @@ function applyCharactersDocument(
       id,
       name,
       short: name.charAt(0) || "角",
-      color: "",
+      color: DEFAULT_CHARACTER_COLORS[nextCharacters.length % DEFAULT_CHARACTER_COLORS.length],
       role: entry.role,
       goal: entry.goal,
       conflict: entry.conflict,

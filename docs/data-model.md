@@ -130,5 +130,28 @@ target: "ai-markdown-review"
 - 导入备份后、替换当前数据前。
 - 领域命令返回前。
 - 每次自动保存请求前。
+- 外部 Markdown/JSON 文档解析后、写回工作区前。
 
 校验失败会停止写入，避免用不一致文档覆盖最后一份有效数据。
+
+## 实体 ID 规则
+
+- **历史可读 ID（legacy-read）**：已存在于工作区中的 ID 允许非空字符串、最长 256 字符，不得含控制字符；迁移与校验不会因此让所有历史 ID 失效。
+- **安全 ID（strict）**：新建实体、文档隐藏 ID 与外部不可信输入必须符合 `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`；含引号、尖括号、空白或路径片段的 ID 在解析阶段拒绝。
+- 新 ID 推荐通过 `generateEntityId()` 生成。
+
+## 字段校验
+
+`validateWorkspaceDocument` 除引用完整性外，还会校验核心实体字段类型与范围，包括但不限于：
+
+- 项目/画布名称、简介、ISO 时间戳。
+- 剧情块情绪值（-5 到 5）、结构节拍与文本字段。
+- 角色十六进制颜色、分支节点 `kind` 枚举、幕容量正整数。
+- 游戏地图层级与父级、地图点归一化坐标（0 到 1）、世界观历史时代/事件字段。
+- 地图矢量形状类型、颜色与坐标。
+
+非法 `NaN`、`Infinity`、错误枚举或错误字段类型会产生 `invalid-field-type` / `invalid-field-value` 等问题码并阻止保存。
+
+## 文档命令类型
+
+`apply-document` 通过 `DocumentTargetMap` 将 `target`、`context` 与 `doc` 关联。运行时由 `validateApplyDocumentCommand` 校验目标与上下文字段；`apply-linear-document` 已标记废弃，计划在 Vault 阶段 C 移除，请改用 `target: "linear-canvas"`。

@@ -1,5 +1,6 @@
 import type { DocumentIssue, DocumentTarget } from "../framework";
 import { registerDocumentTarget } from "../framework";
+import { rejectUnsafeDocumentId } from "../external-id-validation";
 import { escapeDocumentText, unescapeDocumentText } from "../document-text";
 import { clampEmotion, resolveCharacterNames } from "../narrative-helpers";
 import {
@@ -602,6 +603,10 @@ export function parseBranchCanvasDocument(markdown: string): {
         label: edgeMatch[3] ? unescapeDocumentText(edgeMatch[3].trim()) : "",
         sourceLine: lineNumber
       });
+      const edgeId = doc.edges[doc.edges.length - 1]?.id;
+      if (edgeId && !rejectUnsafeDocumentId(edgeId, "连线 ID", lineNumber, issues)) {
+        doc.edges.pop();
+      }
       continue;
     }
 
@@ -683,6 +688,9 @@ export function parseBranchCanvasDocument(markdown: string): {
       flushNode();
       const refKey = normalizeRefKey(nodeHeaderMatch[1]);
       const nodeId = nodeHeaderMatch[2]?.trim() || undefined;
+      if (nodeId && !rejectUnsafeDocumentId(nodeId, "节点 ID", lineNumber, issues)) {
+        continue;
+      }
       currentNode = {
         id: nodeId,
         refKey,
@@ -704,8 +712,15 @@ export function parseBranchCanvasDocument(markdown: string): {
       const marker = headerText.match(/<!--block:([^>]*)-->/);
       const withoutMarker = headerText.replace(/<!--block:[^>]*-->/, "").trim();
       const blockTitle = unescapeDocumentText(withoutMarker);
+      const parsedBlockId = marker && marker[1].trim() ? marker[1].trim() : undefined;
+      if (
+        parsedBlockId &&
+        !rejectUnsafeDocumentId(parsedBlockId, "剧情块 ID", lineNumber, issues)
+      ) {
+        continue;
+      }
       currentBlock = {
-        id: marker && marker[1].trim() ? marker[1].trim() : undefined,
+        id: parsedBlockId,
         title: blockTitle,
         summaryLines: [],
         summaryDone: false,

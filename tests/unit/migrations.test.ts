@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { migrateWorkspaceDocument } from "../../src/persistence/migrations";
+import { UnsupportedSchemaVersionError } from "../../src/domain/schema-version";
 
 describe("migrateWorkspaceDocument", () => {
   test("migrates legacy project blocks into a linear canvas", () => {
@@ -188,5 +189,18 @@ describe("migrateWorkspaceDocument", () => {
         createdAt: "2026-06-24T00:00:00.000Z"
       })
     ]);
+  });
+
+  test("rejects future schema versions without rewriting source data", () => {
+    const future = {
+      schemaVersion: 9,
+      revision: 3,
+      activeProjectId: null,
+      projects: [],
+      activeGameProjectId: null,
+      gameProjects: []
+    };
+    expect(() => migrateWorkspaceDocument(future)).toThrow(UnsupportedSchemaVersionError);
+    expect(future.schemaVersion).toBe(9);
   });
 });

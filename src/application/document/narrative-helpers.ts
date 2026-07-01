@@ -8,8 +8,9 @@ import type {
   StoryBlock
 } from "../../domain/types";
 
-export const EMOTION_MIN = -5;
-export const EMOTION_MAX = 5;
+import { EMOTION_MAX, EMOTION_MIN } from "../../domain/field-validation";
+
+export { EMOTION_MAX, EMOTION_MIN } from "../../domain/field-validation";
 
 export function clampEmotion(value: number): number {
   if (!Number.isFinite(value)) return 0;

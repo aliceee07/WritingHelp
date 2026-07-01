@@ -150,11 +150,28 @@
               <svg viewBox="0 0 24 24"><path d="M12 21V9M8 13l4-4 4 4M5 4h14"/></svg>
               导入作品备份
             </button>
+            <button data-workspace-action="export-vault">
+              <svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM9 10h6M9 14h6"/></svg>
+              导出为 Markdown Vault
+            </button>
+            <button data-workspace-action="open-vault" id="openVaultButton" hidden>
+              <svg viewBox="0 0 24 24"><path d="M4 5h16v12H4zM8 9h8"/></svg>
+              打开 Vault 目录
+            </button>
+            <button data-workspace-action="switch-vault-mode" hidden>
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h16"/></svg>
+              切换到 Vault 权威模式
+            </button>
+            <button data-workspace-action="switch-legacy-mode" hidden>
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+              切回 IndexedDB 模式
+            </button>
             <button data-workspace-action="snapshots">
               <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6M12 8v5l3 2"/></svg>
               恢复历史快照
             </button>
             <input id="workspaceImportInput" type="file" accept="application/json,.json" hidden />
+            <div class="workspace-storage"><span>权威数据源</span><strong id="workspaceAuthorityState">IndexedDB 工作区</strong></div>
             <div class="workspace-storage"><span>本地自动保存</span><strong id="workspaceStorageState">已开启</strong></div>
           </div>
         </div>
@@ -190,6 +207,10 @@
             </button>
           </div>
           <div class="topbar-actions">
+            <div class="authority-badge" id="authorityBadge" title="当前业务数据权威源">
+              <small>权威源</small><strong id="authoritySourceLabel">IndexedDB</strong>
+            </div>
+            <div class="vault-conflict-banner" id="vaultConflictBanner" hidden role="alert"></div>
             <div class="saved-state" id="saveState" data-status="idle"><span></span><strong>准备就绪</strong></div>
             <button class="icon-button" id="undoButton" title="撤销">
               <svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M5 12h8a6 6 0 0 1 6 6"/></svg>
@@ -980,6 +1001,42 @@
       </span>
       <span class="ai-task-dock-time" id="aiTaskDockTime">0s</span>
     </button>
+
+    <div class="modal-backdrop" id="vaultExportWarningModal" hidden>
+      <section class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="vaultExportWarningTitle">
+        <header>
+          <div>
+            <span class="eyebrow danger-eyebrow">VAULT EXPORT</span>
+            <h2 id="vaultExportWarningTitle">部分字段不会写入 Vault</h2>
+            <p id="vaultExportWarningIntro">以下 IndexedDB 字段在 ZIP 导出时会被排除，确认后才会下载。</p>
+          </div>
+        </header>
+        <div class="modal-form">
+          <ul id="vaultExportWarningList" class="vault-export-warning-list"></ul>
+        </div>
+        <footer>
+          <button class="secondary-button" data-vault-export-action="cancel">取消</button>
+          <button class="confirm-button" data-vault-export-action="confirm">确认并下载 ZIP</button>
+        </footer>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="vaultConflictModal" hidden>
+      <section class="modal-card compact-modal" role="dialog" aria-modal="true" aria-labelledby="vaultConflictTitle">
+        <header>
+          <div>
+            <span class="eyebrow danger-eyebrow">VAULT CONFLICT</span>
+            <h2 id="vaultConflictTitle">Vault 文件冲突</h2>
+            <p id="vaultConflictMessage">外部文件与本地修改发生冲突，请选择处理方式。</p>
+          </div>
+        </header>
+        <footer>
+          <button class="secondary-button" data-vault-conflict-action="accept-external">接受外部版本</button>
+          <button class="secondary-button" data-vault-conflict-action="save-local-copy">保存本地冲突副本</button>
+          <button class="confirm-button" data-vault-conflict-action="overwrite-external">覆盖外部版本</button>
+        </footer>
+      </section>
+    </div>
 
     <div class="modal-backdrop recovery-backdrop" id="recoveryModal" hidden>
       <section class="modal-card compact-modal" role="alertdialog" aria-modal="true" aria-labelledby="recoveryTitle">

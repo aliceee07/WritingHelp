@@ -28,6 +28,10 @@
 - `docs/architecture-optimization-plan.md`：2026-06 架构优化归档（完成项与剩余渐进迁移摘要）。
 - `docs/game-content-expansion-plan.md`：游戏文案能力路线图（已实现 vs 待做；事实见 `data-model.md`）。
 - `docs/frontend-interaction-learning.md`：交互与前端能力提升路径和学习清单（非产品事实）。
+- `docs/adr-0002-markdown-vault-source-of-truth.md`：提议以 Markdown Vault 取代完整 IndexedDB 工作区成为目标权威源；未接受和实现前不属于当前事实。
+- `docs/target-markdown-vault-architecture.md`：Markdown Vault、源码分层、文件协议和迁移完成定义。
+- `docs/vault-format.md`：Vault 文件协议 v1 与 codec 技术决策（阶段 B 导出/codec 事实）。
+- `docs/refactor-agent-prompts.md`：按依赖顺序交给四个代码 Agent 的可执行重构 Prompt、文件边界和验收条件。
 
 ## 读取指南
 
@@ -36,6 +40,7 @@
 - 做 AI 生成或 AI 写入：读 `ai-workflow.md`、`architecture.md`、`data-model.md`，再看 `src/ai` 和 AI 测试。
 - 做游戏文案支持：读 `game-content-expansion-plan.md`，并把其中尚未实现的内容当作计划而不是事实。
 - 界面表现或交互改动：读 `ui-design-guidelines.md`（必须遵守的标准）和 `frontend-interaction-learning.md`（方法与学习路径）。
+- 做 Markdown Vault、外部文件、Obsidian 互操作或文件级存储：先读 ADR-0002 和 `target-markdown-vault-architecture.md`，并确认 ADR 状态与当前实施阶段。
 
 ## 维护规则
 

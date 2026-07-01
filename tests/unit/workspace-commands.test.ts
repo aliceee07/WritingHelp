@@ -522,6 +522,7 @@ describe("workspace commands", () => {
       type: "apply-document",
       target: "characters",
       projectId: "project-1",
+      projectKind: "story",
       canvasId: "",
       doc: { characters: [] }
     });

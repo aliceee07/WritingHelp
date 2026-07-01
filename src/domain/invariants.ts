@@ -1,11 +1,29 @@
 import type {
   BranchCanvas,
   BranchEdge,
+  BranchNode,
   GameProject,
   NarrativeCanvas,
   WorldMap,
   WorkspaceDocument
 } from "./types";
+import {
+  addFieldIssue,
+  isRecord,
+  validateBoolean,
+  validateEmotionValue,
+  validateEnumValue,
+  validateFiniteNumber,
+  validateHexColor,
+  validateIntegerInRange,
+  validateIsoTimestamp,
+  validateNormalizedCoordinate,
+  validateOptionalString,
+  validateRequiredString,
+  validateStringArray
+} from "./field-validation";
+import { isLegacyReadableEntityId } from "./identity/entity-id";
+import { CURRENT_WORKSPACE_SCHEMA_VERSION } from "./schema-version";
 
 export interface ValidationIssue {
   code: string;
@@ -22,8 +40,16 @@ function addIssue(issues: ValidationIssue[], code: string, path: string, message
   issues.push({ code, path, message });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+function validateEntityIdField(
+  issues: ValidationIssue[],
+  value: unknown,
+  path: string
+): value is string {
+  if (!isLegacyReadableEntityId(value)) {
+    addIssue(issues, "invalid-entity-id", path, "ID 格式无效");
+    return false;
+  }
+  return true;
 }
 
 function duplicateValues(values: string[]): string[] {
@@ -46,7 +72,9 @@ function validateUniqueIds(
       addIssue(issues, "invalid-item", `${path}[${index}]`, "列表项必须是对象");
       return "";
     }
-    return typeof item.id === "string" ? item.id : "";
+    const id = item.id;
+    if (!validateEntityIdField(issues, id, `${path}[${index}].id`)) return "";
+    return id;
   });
   ids.forEach((id, index) => {
     if (!id) addIssue(issues, "missing-id", `${path}[${index}].id`, "ID 不能为空");
@@ -81,6 +109,59 @@ function hasCycle(nodes: Set<string>, edges: BranchEdge[]): boolean {
   return [...nodes].some(visit);
 }
 
+function validateActDefinition(act: unknown, path: string, issues: ValidationIssue[]) {
+  if (!isRecord(act)) {
+    addIssue(issues, "invalid-act-definition", path, "幕定义必须是对象");
+    return;
+  }
+  validateRequiredString(issues, act.title, `${path}.title`, "幕标题", { allowEmpty: true });
+  validateOptionalString(issues, act.subtitle, `${path}.subtitle`, "幕副标题");
+  validateOptionalString(issues, act.description, `${path}.description`, "幕职责");
+  validateHexColor(issues, act.color, `${path}.color`, "幕颜色");
+  validateIntegerInRange(issues, act.capacity, `${path}.capacity`, "幕容量", 1, 999);
+}
+
+function validateStoryBlock(block: unknown, path: string, issues: ValidationIssue[]) {
+  if (!isRecord(block)) {
+    addIssue(issues, "invalid-story-block", path, "剧情块必须是对象");
+    return;
+  }
+  validateRequiredString(issues, block.title, `${path}.title`, "剧情块标题", { allowEmpty: true });
+  validateOptionalString(issues, block.summary, `${path}.summary`, "剧情块摘要");
+  validateOptionalString(issues, block.theory, `${path}.theory`, "结构节拍");
+  validateOptionalString(issues, block.notes, `${path}.notes`, "创作备注");
+  validateOptionalString(issues, block.emotionLabel, `${path}.emotionLabel`, "情绪标签", 80);
+  validateOptionalString(issues, block.characterDisplay, `${path}.characterDisplay`, "角色展示");
+  validateEmotionValue(issues, block.emotion, `${path}.emotion`);
+  validateStringArray(issues, block.characters, `${path}.characters`, "角色引用");
+}
+
+function validateCharacter(character: unknown, path: string, issues: ValidationIssue[]) {
+  if (!isRecord(character)) {
+    addIssue(issues, "invalid-character", path, "角色必须是对象");
+    return;
+  }
+  validateRequiredString(issues, character.name, `${path}.name`, "角色名称", { allowEmpty: true });
+  validateOptionalString(issues, character.short, `${path}.short`, "角色简称", 8);
+  validateHexColor(issues, character.color, `${path}.color`, "角色颜色");
+  validateOptionalString(issues, character.role, `${path}.role`, "角色定位");
+  validateOptionalString(issues, character.goal, `${path}.goal`, "外在目标");
+  validateOptionalString(issues, character.conflict, `${path}.conflict`, "内在冲突");
+  validateOptionalString(issues, character.arc, `${path}.arc`, "人物弧光");
+}
+
+function validateNote(note: unknown, path: string, issues: ValidationIssue[]) {
+  if (!isRecord(note)) {
+    addIssue(issues, "invalid-note", path, "笔记必须是对象");
+    return;
+  }
+  validateRequiredString(issues, note.title, `${path}.title`, "笔记标题", { allowEmpty: true });
+  validateOptionalString(issues, note.category, `${path}.category`, "笔记分类");
+  validateOptionalString(issues, note.content, `${path}.content`, "笔记内容");
+  validateBoolean(issues, note.pinned, `${path}.pinned`, "置顶状态");
+  validateIsoTimestamp(issues, note.updatedAt, `${path}.updatedAt`, "更新时间");
+}
+
 function validateCanvas(
   canvas: NarrativeCanvas,
   path: string,
@@ -91,6 +172,10 @@ function validateCanvas(
     addIssue(issues, "missing-acts", `${path}.acts`, "画布至少需要一幕");
     return;
   }
+  canvas.acts.forEach((act, actIndex) => validateActDefinition(act, `${path}.acts[${actIndex}]`, issues));
+  validateRequiredString(issues, canvas.name, `${path}.name`, "画布名称", { allowEmpty: true });
+  validateIsoTimestamp(issues, canvas.createdAt, `${path}.createdAt`, "创建时间");
+  validateIsoTimestamp(issues, canvas.updatedAt, `${path}.updatedAt`, "更新时间");
 
   const maxAct = canvas.acts.length - 1;
   if (canvas.type === "linear") {
@@ -104,6 +189,9 @@ function validateCanvas(
       if (!isRecord(placement)) continue;
       const blockId = typeof placement.blockId === "string" ? placement.blockId : "";
       const act = Number(placement.act);
+      if (blockId && !validateEntityIdField(issues, blockId, `${path}.placements[${index}].blockId`)) {
+        continue;
+      }
       if (!storyBlockIds.has(blockId)) {
         addIssue(
           issues,
@@ -166,6 +254,16 @@ function validateBranchCanvas(
     const act = Number(node.act);
     const step = Number(node.step);
     const lane = Number(node.lane);
+    validateEnumValue(
+      issues,
+      node.kind,
+      `${path}.nodes[${index}].kind`,
+      "节点类型",
+      ["story", "choice", "merge", "ending"] as const
+    );
+    if (blockId && !validateEntityIdField(issues, blockId, `${path}.nodes[${index}].blockId`)) {
+      continue;
+    }
     if (!storyBlockIds.has(blockId)) {
       addIssue(
         issues,
@@ -199,6 +297,9 @@ function validateBranchCanvas(
     if (!isRecord(edge)) continue;
     const from = typeof edge.from === "string" ? edge.from : "";
     const to = typeof edge.to === "string" ? edge.to : "";
+    validateOptionalString(issues, edge.label, `${path}.edges[${index}].label`, "连线标签");
+    if (from && !validateEntityIdField(issues, from, `${path}.edges[${index}].from`)) continue;
+    if (to && !validateEntityIdField(issues, to, `${path}.edges[${index}].to`)) continue;
     if (!nodeIds.has(from) || !nodeIds.has(to)) {
       addIssue(issues, "orphan-edge", `${path}.edges[${index}]`, "连线引用了不存在的节点");
     }
@@ -213,6 +314,8 @@ function validateBranchCanvas(
 
   const routeSelections = canvas.routeSelections || {};
   for (const [sourceId, edgeId] of Object.entries(routeSelections)) {
+    if (!validateEntityIdField(issues, sourceId, `${path}.routeSelections.${sourceId}`)) continue;
+    if (!validateEntityIdField(issues, edgeId, `${path}.routeSelections.${sourceId}.edgeId`)) continue;
     const edge = validEdges.find((candidate) => candidate.id === edgeId);
     if (!nodeIds.has(sourceId) || !edgeIds.has(edgeId) || edge?.from !== sourceId) {
       addIssue(
@@ -240,7 +343,20 @@ function validateProjectContent(
   const storyBlockIds = validateUniqueIds(issues, storyBlocks, `${path}.storyBlocks`);
   const characterIds = validateUniqueIds(issues, characters, `${path}.characters`);
   const canvasIds = validateUniqueIds(issues, canvases, `${path}.canvases`);
+  characters.forEach((character, index) =>
+    validateCharacter(character, `${path}.characters[${index}]`, issues)
+  );
   validateUniqueIds(issues, Array.isArray(project.notes) ? project.notes : [], `${path}.notes`);
+  (Array.isArray(project.notes) ? project.notes : []).forEach((note, index) =>
+    validateNote(note, `${path}.notes[${index}]`, issues)
+  );
+
+  if (!validateRequiredString(issues, project.name, `${path}.name`, "项目名称", { allowEmpty: true })) {
+    // keep validating other fields
+  }
+  validateOptionalString(issues, project.logline, `${path}.logline`, "项目简介");
+  validateIsoTimestamp(issues, project.createdAt, `${path}.createdAt`, "创建时间");
+  validateIsoTimestamp(issues, project.updatedAt, `${path}.updatedAt`, "更新时间");
 
   if (
     project.activeCanvasId !== null &&
@@ -251,9 +367,13 @@ function validateProjectContent(
   }
 
   storyBlocks.forEach((block, blockIndex) => {
+    validateStoryBlock(block, `${path}.storyBlocks[${blockIndex}]`, issues);
     if (!isRecord(block)) return;
     const references = Array.isArray(block.characters) ? block.characters : [];
     for (const characterId of references) {
+      if (!validateEntityIdField(issues, characterId, `${path}.storyBlocks[${blockIndex}].characters`)) {
+        continue;
+      }
       if (!characterIds.has(characterId)) {
         addIssue(
           issues,
@@ -310,16 +430,43 @@ function validateVectorDrawing(
   validateUniqueIds(issues, shapes, `${path}.shapes`);
   shapes.forEach((shape, shapeIndex) => {
     if (!isRecord(shape)) return;
-    if (
-      typeof shape.kind !== "string" ||
-      !["path", "polygon", "marker", "label"].includes(shape.kind)
-    ) {
-      addIssue(
-        issues,
-        "invalid-vector-shape",
-        `${path}.shapes[${shapeIndex}].kind`,
-        "矢量图形类型无效"
-      );
+    const shapePath = `${path}.shapes[${shapeIndex}]`;
+    validateEnumValue(
+      issues,
+      shape.kind,
+      `${shapePath}.kind`,
+      "矢量图形类型",
+      ["path", "polygon", "marker", "label"] as const
+    );
+    validateHexColor(issues, shape.color, `${shapePath}.color`, "矢量颜色");
+    validateOptionalString(issues, shape.label, `${shapePath}.label`, "矢量标签");
+    if (shape.kind === "marker" || shape.kind === "label") {
+      validateFiniteNumber(issues, shape.x, `${shapePath}.x`, "矢量横坐标");
+      validateFiniteNumber(issues, shape.y, `${shapePath}.y`, "矢量纵坐标");
+    }
+    if (shape.kind === "label") {
+      validateOptionalString(issues, shape.text, `${shapePath}.text`, "矢量文本");
+    }
+    if (shape.kind === "path" || shape.kind === "polygon") {
+      const points = Array.isArray(shape.points) ? shape.points : [];
+      points.forEach((point, pointIndex) => {
+        if (!isRecord(point)) return;
+        validateFiniteNumber(
+          issues,
+          point.x,
+          `${shapePath}.points[${pointIndex}].x`,
+          "矢量点横坐标"
+        );
+        validateFiniteNumber(
+          issues,
+          point.y,
+          `${shapePath}.points[${pointIndex}].y`,
+          "矢量点纵坐标"
+        );
+      });
+    }
+    if (shape.kind === "polygon") {
+      validateOptionalString(issues, shape.fill, `${shapePath}.fill`, "矢量填充");
     }
   });
 }
@@ -336,23 +483,29 @@ function validateMapPoint(
     addIssue(issues, "invalid-map-point", path, "地图点必须是对象");
     return;
   }
-  const x = Number(point.x);
-  const y = Number(point.y);
-  if (!Number.isFinite(x) || x < 0 || x > 1) {
-    addIssue(issues, "invalid-map-point-coordinate", `${path}.x`, "地图点横坐标必须在 0 到 1 之间");
-  }
-  if (!Number.isFinite(y) || y < 0 || y > 1) {
-    addIssue(issues, "invalid-map-point-coordinate", `${path}.y`, "地图点纵坐标必须在 0 到 1 之间");
-  }
+  validateOptionalString(issues, point.name, `${path}.name`, "地图点名称");
+  validateOptionalString(issues, point.description, `${path}.description`, "地图点描述");
+  validateNormalizedCoordinate(issues, point.x, `${path}.x`, "地图点横坐标");
+  validateNormalizedCoordinate(issues, point.y, `${path}.y`, "地图点纵坐标");
+  validateEnumValue(
+    issues,
+    point.kind,
+    `${path}.kind`,
+    "地图点类型",
+    ["region", "location", "landmark", "faction", "event"] as const
+  );
   if (
-    typeof point.kind !== "string" ||
-    !["region", "location", "landmark", "faction", "event"].includes(point.kind)
+    point.linkedMapId !== undefined &&
+    point.linkedMapId !== null &&
+    !validateEntityIdField(issues, point.linkedMapId, `${path}.linkedMapId`)
   ) {
-    addIssue(issues, "invalid-map-point-kind", `${path}.kind`, "地图点类型无效");
+    return;
   }
   if (
     point.linkedMapId !== undefined &&
-    (typeof point.linkedMapId !== "string" || !mapIds.has(point.linkedMapId))
+    point.linkedMapId !== null &&
+    typeof point.linkedMapId === "string" &&
+    !mapIds.has(point.linkedMapId)
   ) {
     addIssue(issues, "orphan-linked-map", `${path}.linkedMapId`, "地图点下钻地图不存在");
   }
@@ -415,10 +568,41 @@ function validateGameProject(project: unknown, path: string, issues: ValidationI
     addIssue(issues, "invalid-active-map", `${path}.game.activeMapId`, "活动地图不存在");
   }
 
+  validateOptionalString(issues, world.overview, `${path}.game.world.overview`, "世界观概览");
+  const history = world.history;
+  if (!history || typeof history !== "object") {
+    addIssue(issues, "missing-world-history", `${path}.game.world.history`, "世界观缺少历史模块");
+  } else {
+    validateOptionalString(issues, history.summary, `${path}.game.world.history.summary`, "历史摘要");
+    const eras = Array.isArray(history.eras) ? history.eras : [];
+    validateUniqueIds(issues, eras, `${path}.game.world.history.eras`);
+    eras.forEach((era, eraIndex) => {
+      const eraPath = `${path}.game.world.history.eras[${eraIndex}]`;
+      if (!isRecord(era)) return;
+      validateRequiredString(issues, era.title, `${eraPath}.title`, "时代标题", { allowEmpty: true });
+      validateOptionalString(issues, era.period, `${eraPath}.period`, "时代时期");
+      validateOptionalString(issues, era.summary, `${eraPath}.summary`, "时代概述");
+      const events = Array.isArray(era.events) ? era.events : [];
+      validateUniqueIds(issues, events, `${eraPath}.events`);
+      events.forEach((event, eventIndex) => {
+        const eventPath = `${eraPath}.events[${eventIndex}]`;
+        if (!isRecord(event)) return;
+        validateRequiredString(issues, event.title, `${eventPath}.title`, "事件标题", {
+          allowEmpty: true
+        });
+        validateOptionalString(issues, event.time, `${eventPath}.time`, "事件时间");
+        validateOptionalString(issues, event.description, `${eventPath}.description`, "事件描述");
+      });
+    });
+  }
+
   maps.forEach((map, mapIndex) => {
     const mapPath = `${path}.game.world.maps[${mapIndex}]`;
     if (!isRecord(map)) return;
-    if (!["world", "region", "local"].includes(map.level)) {
+    validateRequiredString(issues, map.name, `${mapPath}.name`, "地图名称", { allowEmpty: true });
+    validateOptionalString(issues, map.description, `${mapPath}.description`, "地图描述");
+    validateOptionalString(issues, map.timeSlice, `${mapPath}.timeSlice`, "地图时间切片");
+    if (!["world", "region", "local"].includes(String(map.level))) {
       addIssue(issues, "invalid-map-level", `${mapPath}.level`, "地图层级无效");
     }
     const parentLevel = expectedParentLevel(map.level as WorldMap["level"]);
@@ -461,8 +645,11 @@ export function validateWorkspaceDocument(input: unknown): ValidationResult {
   }
 
   const document = input as WorkspaceDocument;
-  if (document.schemaVersion !== 8) {
+  if (document.schemaVersion !== CURRENT_WORKSPACE_SCHEMA_VERSION) {
     addIssue(issues, "unsupported-schema-version", "schemaVersion", "工作区 schemaVersion 不受支持");
+  }
+  if (!validateIntegerInRange(issues, document.revision, "revision", "修订号", 0, Number.MAX_SAFE_INTEGER)) {
+    // keep validating
   }
   if (!Array.isArray(document.projects)) {
     return {

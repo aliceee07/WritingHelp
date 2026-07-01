@@ -644,3 +644,80 @@ test("bulk deletes story blocks and characters with one undo per batch", async (
   await page.locator("#undoButton").click();
   await expect(page.locator(".character-card")).toHaveCount(initialCharacterCount);
 });
+
+async function readWorkspaceRevision(page: Page) {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("actcanvas", 1);
+      request.addEventListener("success", () => resolve(request.result), { once: true });
+      request.addEventListener("error", () => reject(request.error), { once: true });
+    });
+    const transaction = database.transaction("workspace", "readonly");
+    const workspace = await new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
+      const request = transaction.objectStore("workspace").get("current");
+      request.addEventListener("success", () => resolve(request.result as Record<string, unknown>), {
+        once: true
+      });
+      request.addEventListener("error", () => reject(request.error), { once: true });
+    });
+    return Number(workspace?.revision || 0);
+  });
+}
+
+async function readActiveProjectName(page: Page) {
+  return page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("actcanvas", 1);
+      request.addEventListener("success", () => resolve(request.result), { once: true });
+      request.addEventListener("error", () => reject(request.error), { once: true });
+    });
+    const transaction = database.transaction("workspace", "readonly");
+    const workspace = await new Promise<any>((resolve, reject) => {
+      const request = transaction.objectStore("workspace").get("current");
+      request.addEventListener("success", () => resolve(request.result), { once: true });
+      request.addEventListener("error", () => reject(request.error), { once: true });
+    });
+    const project = workspace?.projects?.find(
+      (candidate: { id: string }) => candidate.id === workspace.activeProjectId
+    );
+    return String(project?.name || "");
+  });
+}
+
+test("does not increment revision when navigating, zooming, or switching views", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await enterStoryCanvas(page);
+  await page.evaluate(() => window.actCanvasRuntime.flush());
+
+  const revisionBefore = await readWorkspaceRevision(page);
+  const projectNameBefore = await readActiveProjectName(page);
+
+  await page.locator("#zoomIn").click();
+  await page.locator("#zoomOut").click();
+  await openStorySection(page, "characters");
+  await openStorySection(page, "canvas");
+  await page.locator("#canvasSwitcher").click();
+  await expect(page.locator("#canvasMenu")).toBeVisible();
+  await page.evaluate(() => window.actCanvasRuntime.flush());
+
+  expect(await readWorkspaceRevision(page)).toBe(revisionBefore);
+  expect(await readActiveProjectName(page)).toBe(projectNameBefore);
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+});
+
+test("persists explicit project edits without render-side saves", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+
+  await page.locator("#workspaceButton").click();
+  await page.locator("[data-workspace-action='project-settings']").click();
+  await page.locator("#projectNameInput").fill("显式保存边界验证");
+  await page.locator("#saveProjectButton").click();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "saved");
+  await page.evaluate(() => window.actCanvasRuntime.flush());
+  await page.reload();
+
+  await expect(page.locator("#projectNameLabel")).toHaveText("显式保存边界验证");
+  expect(await readActiveProjectName(page)).toBe("显式保存边界验证");
+});

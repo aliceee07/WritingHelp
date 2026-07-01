@@ -21,9 +21,15 @@ Node 测试：
 
 Vitest：
 
-- 工作区不变量。
-- schema 迁移。
+- 工作区不变量与字段类型/范围校验（`invariants.test.ts`）。
+- 实体 ID 规则（`entity-id.test.ts`）。
+- 安全边界：未来 schema、恶意 ID、错配 document target（`security-boundaries.test.ts`）。
+- schema 迁移与未来版本拒绝（`migrations.test.ts`）。
+- 文档目标类型映射（`document-target-map.test.ts`）。
+- Vault codec round-trip、边界与工作区导出语义比较（`vault-*.test.ts`）。
+- Vault 集成：unit of work、外部变化、冲突、画布渲染预算（`vault-integration.test.ts`）。
 - 保存合并、修订号和去重。
+- 工作区会话与戏剧画布单向同步（`workspace-session.test.ts`）。
 - 作品、画布、剧情块和角色的级联命令。
 - 线性/分支画布文档 round trip（`canvas-document.test.ts`，含 `branch-canvas` 与 `projectKind` 隔离）。
 
@@ -45,6 +51,7 @@ Playwright：
 - 角色和剧情块草稿不会因点击遮罩、点击背景或按 `Escape` 被关闭。
 - 输入框内文本撤销不会触发作品级撤销。
 - 当前画布可下载为 Markdown 文稿，分支画布只包含当前体验路径。
+- Vault 工作区：权威源显示、legacy 导出、缓存清除恢复、hash 冲突、外部变化/非法 Markdown、重命名 ID 保持、`.canvas` 重建、关闭抽屉不可聚焦、390px 溢出、大画布 DOM 预算（`vault-workspace.spec.ts`）。
 
 ## 新功能要求
 

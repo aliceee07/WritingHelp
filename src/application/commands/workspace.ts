@@ -5,6 +5,12 @@ import {
   normalizeBranchActBreaks
 } from "../../domain/branch-layout";
 import { requireDocumentTarget } from "../document/framework";
+import {
+  assertDocumentTargetKind,
+  buildDocumentApplyContext,
+  type ApplyDocumentCommand,
+  validateApplyDocumentCommand
+} from "../document/document-target-map";
 import "../document/targets";
 import { linearCanvasTarget } from "../document/targets/linear-canvas";
 import { cascadeRemoveCharacterReferences } from "../entity-reference-cleanup";
@@ -69,16 +75,11 @@ export type WorkspaceCommand =
   | { type: "normalize-branch-layout"; projectId: string; canvasId: string }
   | { type: "delete-character"; projectId: string; characterId: string }
   | { type: "delete-characters"; projectId: string; characterIds: string[] }
-  | {
-      type: "apply-document";
-      target: string;
-      projectId: string;
-      projectKind?: "story" | "game";
-      canvasId: string;
-      mapId?: string;
-      templateId?: string;
-      doc: unknown;
-    }
+  | ApplyDocumentCommand
+  /**
+   * @deprecated Use `apply-document` with `target: "linear-canvas"`.
+   * Planned removal after Vault phase C when document commands fully replace legacy callers.
+   */
   | {
       type: "apply-linear-document";
       projectId: string;
@@ -510,16 +511,18 @@ export function executeWorkspaceCommand(
   }
 
   if (command.type === "apply-document") {
-    const target = requireDocumentTarget(command.target);
-    const context: Record<string, string> = {
-      projectId: command.projectId,
-      canvasId: command.canvasId
-    };
-    if (command.projectKind) context.projectKind = command.projectKind;
-    if (command.mapId) context.mapId = command.mapId;
-    if (command.templateId) context.templateId = command.templateId;
-    if (command.target === "characters") {
-      const project = projectByKind(document, command.projectId, command.projectKind);
+    if (!validateApplyDocumentCommand(command)) {
+      throw new Error("文档目标、上下文或解析结果类型不匹配");
+    }
+    const targetKind = assertDocumentTargetKind(command.target);
+    const target = requireDocumentTarget(targetKind);
+    const context = buildDocumentApplyContext(command);
+    if (targetKind === "characters") {
+      const project = projectByKind(
+        document,
+        command.projectId || "",
+        command.projectKind
+      );
       const beforeIds = new Set(project.characters.map((character) => character.id));
       target.apply(document, context, command.doc);
       const afterIds = new Set(project.characters.map((character) => character.id));

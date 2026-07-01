@@ -1,5 +1,6 @@
 import type { DocumentIssue, DocumentTarget } from "../framework";
 import { registerDocumentTarget } from "../framework";
+import { rejectUnsafeDocumentId } from "../external-id-validation";
 import { escapeDocumentText, unescapeDocumentText } from "../document-text";
 import {
   clampEmotion,
@@ -273,6 +274,9 @@ export function parseLinearCanvasDocument(markdown: string): {
       const withoutMarker = headerText.replace(/<!--block:[^>]*-->/, "").trim();
       const blockTitle = unescapeDocumentText(withoutMarker);
       const blockId = marker && marker[1].trim() ? marker[1].trim() : undefined;
+      if (blockId && !rejectUnsafeDocumentId(blockId, "剧情块 ID", lineNumber, issues)) {
+        continue;
+      }
       let actIndex = currentActIndex ?? 0;
       if (currentActIndex === null) {
         issues.push({ message: `剧情块「${blockTitle}」没有所属幕`, line: lineNumber });
