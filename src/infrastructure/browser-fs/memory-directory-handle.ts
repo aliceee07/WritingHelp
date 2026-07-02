@@ -117,10 +117,16 @@ class MemoryDirectoryHandle implements FileSystemDirectoryHandle {
   readonly kind = "directory" as const;
   readonly name: string;
   readonly node: DirNode;
+  private permissionState: PermissionState;
 
-  constructor(name: string, node?: DirNode) {
+  constructor(name: string, node?: DirNode, permissionState: PermissionState = "granted") {
     this.name = name;
     this.node = node ?? { kind: "dir", children: new Map() };
+    this.permissionState = permissionState;
+  }
+
+  setPermissionState(state: PermissionState): void {
+    this.permissionState = state;
   }
 
   async getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<FileSystemDirectoryHandle> {
@@ -173,11 +179,14 @@ class MemoryDirectoryHandle implements FileSystemDirectoryHandle {
   }
 
   async queryPermission(): Promise<PermissionState> {
-    return "granted";
+    return this.permissionState;
   }
 
   async requestPermission(): Promise<PermissionState> {
-    return "granted";
+    if (this.permissionState === "prompt") {
+      this.permissionState = "granted";
+    }
+    return this.permissionState;
   }
 
   resolve(_possibleDescendant: FileSystemHandle): Promise<string[] | null> {
@@ -186,8 +195,18 @@ class MemoryDirectoryHandle implements FileSystemDirectoryHandle {
 }
 
 /** In-memory File System Access API handle for BrowserVaultRepository tests. */
-export function createMemoryDirectoryHandle(name = "vault"): FileSystemDirectoryHandle {
-  return new MemoryDirectoryHandle(name);
+export function createMemoryDirectoryHandle(
+  name = "vault",
+  permissionState: PermissionState = "granted"
+): FileSystemDirectoryHandle {
+  return new MemoryDirectoryHandle(name, undefined, permissionState);
+}
+
+export function setMemoryDirectoryPermissionState(
+  handle: FileSystemDirectoryHandle,
+  state: PermissionState
+): void {
+  (handle as MemoryDirectoryHandle).setPermissionState(state);
 }
 
 export interface MemoryDirectoryFileOptions {

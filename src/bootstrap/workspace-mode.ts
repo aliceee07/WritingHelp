@@ -17,12 +17,21 @@ import type { VaultRepository } from "../vault/repository/vault-repository-types
 
 export type AuthorityRepositoryKind = VaultRepository["kind"] | "indexeddb" | null;
 
+import type { VaultConnectionState } from "./vault-connection";
+
 export function authoritySourceLabel(
   mode: WorkspaceAuthorityMode,
   detail?: string,
-  repositoryKind: AuthorityRepositoryKind = null
+  repositoryKind: AuthorityRepositoryKind = null,
+  connection: VaultConnectionState = "connected"
 ): string {
   if (mode === "vault") {
+    if (connection === "reconnect-required") {
+      return detail ? `Vault 需重新授权（${detail}）` : "Vault 需重新授权";
+    }
+    if (connection === "disconnected") {
+      return "Vault 未连接";
+    }
     if (repositoryKind === "memory" || repositoryKind === "fake-fs") {
       return "Vault 测试适配器（非生产权威源）";
     }

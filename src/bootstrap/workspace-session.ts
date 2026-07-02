@@ -5,6 +5,7 @@ import { VaultSaveCoordinator } from "../application/vault-save-coordinator";
 import { migrateWorkspaceDocument } from "../persistence/migrations";
 import { validateWorkspaceDocument } from "../domain/invariants";
 import { FEATURE_FLAGS } from "./feature-flags";
+import type { VaultConnectionIssue, VaultConnectionState } from "./vault-connection";
 import {
   authoritySourceLabel,
   persistWorkspaceMode,
@@ -15,8 +16,13 @@ import { VaultCacheRepository } from "../infrastructure/indexeddb/vault-cache-re
 import type { VaultRepository } from "../vault/repository/vault-repository-types";
 import {
   BrowserVaultRepository,
+  connectBrowserVaultRepository,
   loadVaultFromDirectoryHandle
 } from "../infrastructure/browser-fs/browser-vault-repository";
+import {
+  safeQueryVaultDirectoryPermission,
+  safeRequestVaultDirectoryPermission
+} from "../infrastructure/browser-fs/vault-directory-permission";
 import { downloadVaultZip } from "../infrastructure/browser-fs/vault-zip-exporter";
 import {
   buildExportPlan,
@@ -51,6 +57,13 @@ export interface VaultRuntimeState {
   sync: VaultSyncState;
   vaultDirectoryName: string | null;
   vaultAuthorityEnabled: boolean;
+  connection: VaultConnectionState;
+  connectionIssue: VaultConnectionIssue;
+  saveBlocked: boolean;
+  reconnectDirty: boolean;
+  experimentalVaultBadge: boolean;
+  blockedActionLabel: string;
+  blockedActionMessage: string;
 }
 
 export type VaultConflictResolution = "accept-external" | "overwrite-external" | "save-local-copy";
@@ -70,6 +83,12 @@ export class WorkspaceSession {
   };
   private vaultDirectoryName: string | null = null;
   private testRepository: FakeFilesystemVaultRepository | null = null;
+  private connectionState: VaultConnectionState = "disconnected";
+  private connectionIssue: VaultConnectionIssue = null;
+  private pendingDirectoryHandle: FileSystemDirectoryHandle | null = null;
+  private reconnectDirty = false;
+  private reconnectDirtyFingerprint = "";
+  private reconnectDirtyRevision = 0;
 
   constructor(
     private readonly legacyRepository: WorkspaceRepository,
@@ -89,12 +108,65 @@ export class WorkspaceSession {
       authorityLabel: authoritySourceLabel(
         this.mode,
         this.vaultDirectoryName ?? undefined,
-        this.vaultRepository?.kind ?? (this.mode === "legacy-indexeddb" ? "indexeddb" : null)
+        this.vaultRepository?.kind ?? (this.mode === "legacy-indexeddb" ? "indexeddb" : null),
+        this.connectionState
       ),
       sync: this.syncState,
       vaultDirectoryName: this.vaultDirectoryName,
-      vaultAuthorityEnabled: FEATURE_FLAGS.vaultAuthorityModeEnabled
+      vaultAuthorityEnabled: FEATURE_FLAGS.vaultAuthorityModeEnabled,
+      connection: this.connectionState,
+      connectionIssue: this.connectionIssue,
+      saveBlocked: this.isSaveBlocked(),
+      reconnectDirty: this.reconnectDirty,
+      experimentalVaultBadge: FEATURE_FLAGS.vaultAuthorityModeEnabled,
+      blockedActionLabel: this.blockedActionLabel(),
+      blockedActionMessage: this.blockedUserMessage()
     };
+  }
+
+  getConnectionState(): VaultConnectionState {
+    return this.connectionState;
+  }
+
+  isSaveBlocked(): boolean {
+    return this.mode === "vault" && this.connectionState === "reconnect-required";
+  }
+
+  isVaultReconnectRequired(): boolean {
+    return this.isSaveBlocked();
+  }
+
+  hasReconnectDirty(): boolean {
+    return this.reconnectDirty;
+  }
+
+  hasBlockedPendingChanges(): boolean {
+    return this.isSaveBlocked() && this.reconnectDirty;
+  }
+
+  assertLegacyStorageWritable(): void {
+    if (this.isSaveBlocked()) {
+      throw new Error("Vault 保存已阻断，无法修改本地存储");
+    }
+  }
+
+  recordBlockedSave(document: WorkspaceDocument): number {
+    const fingerprint = JSON.stringify({ ...document, revision: 0 });
+    if (fingerprint !== this.reconnectDirtyFingerprint) {
+      this.reconnectDirtyFingerprint = fingerprint;
+      this.reconnectDirtyRevision = Math.max(this.reconnectDirtyRevision + 1, Number(document.revision || 0) + 1);
+      this.reconnectDirty = true;
+    }
+    return this.reconnectDirtyRevision;
+  }
+
+  clearReconnectDirty(): void {
+    this.reconnectDirty = false;
+    this.reconnectDirtyFingerprint = "";
+  }
+
+  getConnectionIssue(): VaultConnectionIssue {
+    return this.connectionIssue;
   }
 
   hasVaultPendingWork(): boolean {
@@ -102,33 +174,299 @@ export class WorkspaceSession {
   }
 
   isVaultSaveActive(): boolean {
-    return this.mode === "vault" && Boolean(this.vaultSync);
+    return this.mode === "vault" && this.connectionState === "connected" && Boolean(this.vaultSync);
   }
 
   async initialize(): Promise<WorkspaceDocument | null> {
     this.vaultCacheRepo = await VaultCacheRepository.open();
     if (this.mode !== "vault" || !FEATURE_FLAGS.vaultAuthorityModeEnabled) {
       this.mode = "legacy-indexeddb";
+      this.connectionState = "disconnected";
+      this.connectionIssue = null;
       return this.legacyRepository.load();
     }
+
     const handle = await this.vaultCacheRepo.loadDirectoryHandle();
-    if (!handle) return this.legacyRepository.load();
+    if (!handle) {
+      const cacheOnly = await this.vaultCacheRepo.loadCache();
+      return this.enterBlockedState("handle-missing", null, cacheOnly?.document ?? null);
+    }
+
+    this.pendingDirectoryHandle = handle;
+    this.vaultDirectoryName = handle.name;
+
+    const permissionResult = await safeQueryVaultDirectoryPermission(handle);
+    if (!permissionResult.ok) {
+      const cache = await this.vaultCacheRepo.loadCache();
+      return this.enterBlockedState(
+        "repository-error",
+        handle,
+        cache?.document ?? null
+      );
+    }
+    if (permissionResult.state !== "granted") {
+      const cache = await this.vaultCacheRepo.loadCache();
+      return this.enterBlockedState(
+        "permission-required",
+        handle,
+        cache?.document ?? null
+      );
+    }
+
     try {
-      this.vaultRepository = await loadVaultFromDirectoryHandle(handle);
+      return await this.connectVaultFromHandle(handle);
+    } catch (error) {
+      const cache = await this.vaultCacheRepo.loadCache();
+      if (error instanceof VaultRecoveryFailedError) {
+        return this.enterBlockedState("recovery-failed", handle, cache?.document ?? null);
+      }
+      return this.enterBlockedState("repository-error", handle, cache?.document ?? null);
+    }
+  }
+
+  private async enterBlockedState(
+    issue: VaultConnectionIssue,
+    handle: FileSystemDirectoryHandle | null,
+    cacheDocument: WorkspaceDocument | null
+  ): Promise<WorkspaceDocument | null> {
+    this.connectionIssue = issue;
+    this.connectionState = "reconnect-required";
+    this.pendingDirectoryHandle = handle;
+    this.vaultDirectoryName = handle?.name ?? this.vaultDirectoryName;
+    this.vaultRepository = null;
+    this.vaultSync?.stop();
+    this.vaultSync = null;
+    this.vaultSaveCoordinator = null;
+    let document = cacheDocument;
+    if (!document) {
+      const cache = await this.vaultCacheRepo?.loadCache();
+      document = cache?.document ?? null;
+    }
+    this.emitState();
+    if (document) {
+      return migrateWorkspaceDocument(document);
+    }
+    return null;
+  }
+
+  private async connectVaultFromHandle(
+    handle: FileSystemDirectoryHandle,
+    persistConnection = false
+  ): Promise<WorkspaceDocument | null> {
+    try {
+      const repository = await connectBrowserVaultRepository(handle);
+      await ensureVaultRecovered(repository);
+      const snapshot = await repository.open();
+      const { document, errors } = workspaceFromVaultFileSet(snapshot.fileSet);
+      if (errors.length || !document) {
+        return this.enterBlockedState("invalid-vault", handle, null);
+      }
+      const migrated = migrateWorkspaceDocument(document);
+      const validation = validateWorkspaceDocument(migrated);
+      if (!validation.valid) {
+        return this.enterBlockedState("invalid-vault", handle, null);
+      }
+      if (persistConnection) {
+        await this.persistVaultConnection(handle, migrated, snapshot.fileSet, snapshot.pathsOnDisk);
+      }
+      this.vaultRepository = repository;
       this.vaultDirectoryName = handle.name;
-      await ensureVaultRecovered(this.vaultRepository);
-      const snapshot = await this.vaultRepository.open();
+      this.pendingDirectoryHandle = handle;
       this.lastSnapshot = snapshot.fileSet;
       this.fileHashes = hashesAfterCommit(snapshot.fileSet, snapshot.pathsOnDisk);
-      const { document, errors } = workspaceFromVaultFileSet(snapshot.fileSet);
-      if (errors.length || !document) return this.legacyRepository.load();
-      this.startVaultSync(migrateWorkspaceDocument(document), snapshot.fileSet, snapshot.pathsOnDisk);
-      return migrateWorkspaceDocument(document);
+      this.connectionState = "connected";
+      this.connectionIssue = null;
+      this.startVaultSync(migrated, snapshot.fileSet, snapshot.pathsOnDisk);
+      this.emitState();
+      return migrated;
     } catch (error) {
       if (error instanceof VaultRecoveryFailedError) {
-        return null;
+        return this.enterBlockedState("recovery-failed", handle, null);
       }
-      return this.legacyRepository.load();
+      return this.enterBlockedState("repository-error", handle, null);
+    }
+  }
+
+  private async persistVaultConnection(
+    handle: FileSystemDirectoryHandle,
+    document: WorkspaceDocument,
+    snapshot: VaultFileSet,
+    pathsOnDisk?: Set<string>
+  ): Promise<void> {
+    const fileHashes = hashesAfterCommit(snapshot, pathsOnDisk);
+    if (this.vaultCacheRepo) {
+      await this.vaultCacheRepo.saveDirectoryHandle(handle);
+      await this.vaultCacheRepo.saveCache({
+        vaultId: buildExportPlan(document, { previousSnapshot: snapshot }).vaultId,
+        document: structuredClone(document),
+        fileHashes,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    this.mode = "vault";
+    persistWorkspaceMode("vault");
+  }
+
+  /**
+   * User-gesture reconnect: route by connectionIssue — permission, pick directory, or retry read.
+   */
+  async reconnectVaultAuthority(): Promise<{ ok: boolean; message: string; document?: WorkspaceDocument }> {
+    if (!FEATURE_FLAGS.vaultAuthorityModeEnabled) {
+      return { ok: false, message: "Vault 权威模式尚未开放" };
+    }
+    if (!this.isSaveBlocked()) {
+      return { ok: false, message: "当前无需恢复 Vault 连接" };
+    }
+
+    let result: { ok: boolean; message: string; document?: WorkspaceDocument };
+    switch (this.connectionIssue) {
+      case "handle-missing":
+        result = await this.reconnectByPickingDirectory();
+        break;
+      case "permission-required":
+        result = await this.reconnectByRequestingPermission();
+        break;
+      case "invalid-vault":
+      case "recovery-failed":
+      case "repository-error":
+        result = await this.reconnectByRetryingRead();
+        break;
+      default:
+        result = this.pendingDirectoryHandle
+          ? await this.reconnectByRequestingPermission()
+          : await this.reconnectByPickingDirectory();
+    }
+
+    if (result.ok && result.document) {
+      this.clearReconnectDirty();
+    }
+    return result;
+  }
+
+  private async reconnectByRequestingPermission(): Promise<{
+    ok: boolean;
+    message: string;
+    document?: WorkspaceDocument;
+  }> {
+    const handle = this.pendingDirectoryHandle ?? (await this.vaultCacheRepo?.loadDirectoryHandle());
+    if (!handle) {
+      return this.reconnectByPickingDirectory();
+    }
+
+    const permissionResult = await safeRequestVaultDirectoryPermission(handle);
+    if (!permissionResult.ok) {
+      this.connectionIssue = "permission-required";
+      this.emitState();
+      return { ok: false, message: "请求目录权限失败，保存仍处于阻断状态" };
+    }
+    if (permissionResult.state !== "granted") {
+      this.connectionIssue = "permission-required";
+      this.emitState();
+      return { ok: false, message: "目录读写权限被拒绝，保存仍处于阻断状态" };
+    }
+
+    const document = await this.connectVaultFromHandle(handle, true);
+    if (!document) {
+      return { ok: false, message: this.blockedUserMessage() };
+    }
+    return { ok: true, message: `已恢复 Vault 目录授权：${handle.name}`, document };
+  }
+
+  private async reconnectByPickingDirectory(): Promise<{
+    ok: boolean;
+    message: string;
+    document?: WorkspaceDocument;
+  }> {
+    if (!FEATURE_FLAGS.browserVaultDirectoryWrite) {
+      return { ok: false, message: "当前环境不支持目录选择" };
+    }
+    let picked: BrowserVaultRepository;
+    try {
+      picked = await BrowserVaultRepository.pickDirectory();
+    } catch (error) {
+      const message = error instanceof Error && error.name !== "AbortError"
+        ? error.message
+        : "已取消选择 Vault 目录";
+      return { ok: false, message };
+    }
+    const handle = picked.getRootHandle();
+    try {
+      const opened = await this.openExistingVault(picked);
+      if (!opened.ok || !opened.document) {
+        await this.enterBlockedState("handle-missing", null, null);
+        return { ok: false, message: opened.message };
+      }
+    } catch (error) {
+      await this.enterBlockedState("handle-missing", null, null);
+      const message = error instanceof Error ? error.message : "无法打开所选 Vault 目录";
+      return { ok: false, message };
+    }
+    const document = await this.connectVaultFromHandle(handle, true);
+    if (!document) {
+      return { ok: false, message: this.blockedUserMessage() };
+    }
+    return { ok: true, message: `已连接 Vault 目录：${handle.name}`, document };
+  }
+
+  private async reconnectByRetryingRead(): Promise<{
+    ok: boolean;
+    message: string;
+    document?: WorkspaceDocument;
+  }> {
+    const handle = this.pendingDirectoryHandle ?? (await this.vaultCacheRepo?.loadDirectoryHandle());
+    if (!handle) {
+      return this.reconnectByPickingDirectory();
+    }
+
+    const permissionResult = await safeQueryVaultDirectoryPermission(handle);
+    if (!permissionResult.ok) {
+      await this.enterBlockedState("repository-error", handle, null);
+      return { ok: false, message: "读取目录权限失败，请稍后重试" };
+    }
+    if (permissionResult.state !== "granted") {
+      await this.enterBlockedState("permission-required", handle, null);
+      return { ok: false, message: "目录读写权限不可用，请先重新授权" };
+    }
+
+    const document = await this.connectVaultFromHandle(handle, true);
+    if (!document) {
+      return { ok: false, message: this.blockedUserMessage() };
+    }
+    return { ok: true, message: `已重新读取 Vault：${handle.name}`, document };
+  }
+
+  private blockedActionLabel(): string {
+    switch (this.connectionIssue) {
+      case "handle-missing":
+        return "重新选择目录";
+      case "permission-required":
+        return "重新授权";
+      case "invalid-vault":
+        return "重试读取";
+      case "recovery-failed":
+        return "重试恢复";
+      case "repository-error":
+        return "重试读取";
+      default:
+        return "恢复 Vault";
+    }
+  }
+
+  private blockedUserMessage(): string {
+    const directory = this.vaultDirectoryName ? `「${this.vaultDirectoryName}」` : "Vault 目录";
+    switch (this.connectionIssue) {
+      case "handle-missing":
+        return `${directory} 句柄已丢失，请重新选择已有 Vault 目录。重连前不会保存任何更改。`;
+      case "permission-required":
+        return `${directory} 需要重新授权读写权限。重连前不会写入 Vault 或 IndexedDB。`;
+      case "invalid-vault":
+        return `${directory} 内容无法解析或校验失败，请修复 Vault 文件后重试读取。`;
+      case "recovery-failed":
+        return `${directory} 恢复日志未能成功回放，请修复 .actcanvas/recovery 后重试。`;
+      case "repository-error":
+        return `${directory} 暂时无法读取，请重试或重新选择目录。`;
+      default:
+        return "Vault 连接不可用，保存已阻断。";
     }
   }
 
@@ -137,6 +475,9 @@ export class WorkspaceSession {
   }
 
   requestVaultSave(document: WorkspaceDocument): number {
+    if (this.isSaveBlocked()) {
+      return this.recordBlockedSave(document);
+    }
     if (!this.vaultSaveCoordinator) {
       this.ensureVaultSaveCoordinator();
     }
@@ -145,11 +486,15 @@ export class WorkspaceSession {
   }
 
   async flushVaultSave(): Promise<{ ok: boolean; revision: number }> {
+    if (this.isSaveBlocked()) {
+      return { ok: false, revision: this.reconnectDirtyRevision };
+    }
     if (!this.vaultSaveCoordinator) return { ok: true, revision: 0 };
     return this.vaultSaveCoordinator.flush();
   }
 
   async saveLegacy(document: WorkspaceDocument): Promise<{ ok: boolean; revision: number }> {
+    this.assertLegacyStorageWritable();
     const revision = this.legacyCoordinator.request(document);
     await this.legacyCoordinator.flush();
     return { ok: true, revision };
@@ -171,7 +516,9 @@ export class WorkspaceSession {
       };
     }
 
-    await this.legacyRepository.createSnapshot(document, "导出 Vault 前恢复点");
+    if (!this.isSaveBlocked()) {
+      await this.legacyRepository.createSnapshot(document, "导出 Vault 前恢复点");
+    }
     const plan = buildExportPlan(document, { previousSnapshot: null });
     const semanticIssues = verifyVaultRoundTrip(document, plan.fileSet);
     if (semanticIssues.length) {
@@ -312,38 +659,54 @@ export class WorkspaceSession {
     }
     const targetDocument = opened.document;
     const finalSnapshot = await repo.open();
-    this.vaultRepository = repo;
-    this.vaultDirectoryName = directoryName;
-    this.lastSnapshot = finalSnapshot.fileSet;
-    this.fileHashes = hashesAfterCommit(finalSnapshot.fileSet, finalSnapshot.pathsOnDisk);
-    this.mode = "vault";
-    persistWorkspaceMode("vault");
+    const fileHashes = hashesAfterCommit(finalSnapshot.fileSet, finalSnapshot.pathsOnDisk);
     if (this.vaultCacheRepo && directoryHandle) {
       await this.vaultCacheRepo.saveDirectoryHandle(directoryHandle);
       await this.vaultCacheRepo.saveCache({
         vaultId: buildExportPlan(targetDocument, { previousSnapshot: finalSnapshot.fileSet }).vaultId,
         document: structuredClone(targetDocument),
-        fileHashes: this.fileHashes,
+        fileHashes,
         updatedAt: new Date().toISOString()
       });
     }
+    this.vaultRepository = repo;
+    this.vaultDirectoryName = directoryName;
+    this.lastSnapshot = finalSnapshot.fileSet;
+    this.fileHashes = fileHashes;
+    this.mode = "vault";
+    persistWorkspaceMode("vault");
     this.startVaultSync(targetDocument, finalSnapshot.fileSet, finalSnapshot.pathsOnDisk);
+    this.connectionState = "connected";
+    this.connectionIssue = null;
+    this.pendingDirectoryHandle = directoryHandle;
+    this.clearReconnectDirty();
     this.emitState();
     return { ok: true, message: `已激活 Vault 权威模式：${directoryName ?? "目录"}`, document: targetDocument };
   }
 
   async switchToLegacyMode(): Promise<WorkspaceDocument | null> {
+    const loadedLegacy = await this.legacyRepository.load();
+    const legacy = loadedLegacy ? migrateWorkspaceDocument(loadedLegacy) : null;
+    if (legacy) {
+      const validation = validateWorkspaceDocument(legacy);
+      if (!validation.valid) {
+        throw new Error(`IndexedDB 工作区校验失败：${validation.issues[0]?.message ?? "数据无效"}`);
+      }
+    }
     this.vaultSync?.stop();
     this.vaultSync = null;
     this.vaultSaveCoordinator = null;
     this.vaultRepository = null;
     this.vaultDirectoryName = null;
+    this.pendingDirectoryHandle = null;
+    this.connectionState = "disconnected";
+    this.connectionIssue = null;
     this.mode = "legacy-indexeddb";
     persistWorkspaceMode("legacy-indexeddb");
-    const legacy = await this.legacyRepository.load();
+    this.clearReconnectDirty();
     this.emitState();
-    if (legacy) this.onVaultDocumentRefresh(migrateWorkspaceDocument(legacy));
-    return legacy ? migrateWorkspaceDocument(legacy) : null;
+    if (legacy) this.onVaultDocumentRefresh(legacy);
+    return legacy;
   }
 
   async resolveConflict(
@@ -412,6 +775,8 @@ export class WorkspaceSession {
     this.lastSnapshot = snapshot.fileSet;
     this.fileHashes = hashesAfterCommit(snapshot.fileSet, snapshot.pathsOnDisk);
     this.mode = "vault";
+    this.connectionState = "connected";
+    this.connectionIssue = null;
     this.startVaultSync(targetDocument, snapshot.fileSet, snapshot.pathsOnDisk);
     this.emitState();
     return { ok: true, message: "已激活测试 Vault 会话", document: targetDocument };
@@ -453,7 +818,27 @@ export class WorkspaceSession {
     }
   }
 
+  /** E2E/test hook: enter reconnect-required without touching vault files. */
+  simulateReconnectRequiredForTest(
+    directoryName = "test-vault",
+    issue: VaultConnectionIssue = "permission-required"
+  ): void {
+    this.mode = "vault";
+    this.connectionState = "reconnect-required";
+    this.connectionIssue = issue;
+    this.vaultDirectoryName = directoryName;
+    this.pendingDirectoryHandle = null;
+    this.vaultSync?.stop();
+    this.vaultSync = null;
+    this.vaultSaveCoordinator = null;
+    this.vaultRepository = null;
+    this.emitState();
+  }
+
   private async persistVaultDocument(document: WorkspaceDocument): Promise<{ ok: boolean; revision: number }> {
+    if (this.isSaveBlocked()) {
+      return { ok: false, revision: Number(document.revision || 0) };
+    }
     if (!this.vaultSync || !this.vaultRepository) {
       return { ok: false, revision: Number(document.revision || 0) };
     }

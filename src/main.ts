@@ -181,6 +181,7 @@ export interface ActCanvasRuntime {
       options?: import("./bootstrap/workspace-session").ExportVaultOptions
     ): Promise<ExportVaultResult>;
     activateVaultAuthority(document: WorkspaceDocument): Promise<{ ok: boolean; message: string; document?: WorkspaceDocument }>;
+    reconnectVaultAuthority(): Promise<{ ok: boolean; message: string; document?: WorkspaceDocument }>;
     switchToLegacyMode(): Promise<WorkspaceDocument | null>;
     recoverAfterCacheClear(): Promise<WorkspaceDocument | null>;
     resolveConflict(
@@ -195,6 +196,7 @@ export interface ActCanvasRuntime {
     ): Promise<{ ok: boolean; message: string; document?: WorkspaceDocument }>;
     simulateTestVaultExternalWrite(path: string, content: string): void;
     simulateTestVaultExternalRename(from: string, to: string): void;
+    simulateReconnectRequiredForTest(directoryName?: string, issue?: import("./bootstrap/vault-connection").VaultConnectionIssue): void;
     readTestVaultFile(path: string): string | null;
     isVaultDirty(): boolean;
     hasVaultConflict(): boolean;
@@ -340,6 +342,15 @@ try {
     initialWorkspace,
     initializationError: null,
     save(document) {
+      if (workspaceSession?.isVaultReconnectRequired()) {
+        const revision = workspaceSession.recordBlockedSave(document);
+        dispatchSaveStatus({
+          status: "error",
+          revision,
+          error: new Error(workspaceSession.getRuntimeState().blockedActionMessage)
+        });
+        return revision;
+      }
       if (workspaceSession?.isVaultSaveActive()) {
         workspaceSession.markDirty();
         return workspaceSession.requestVaultSave(document);
@@ -347,6 +358,14 @@ try {
       return coordinator.request(document);
     },
     async flush() {
+      if (workspaceSession?.isVaultReconnectRequired()) {
+        dispatchSaveStatus({
+          status: "error",
+          revision: 0,
+          error: new Error(workspaceSession.getRuntimeState().blockedActionMessage)
+        });
+        return;
+      }
       if (workspaceSession?.isVaultSaveActive()) {
         await workspaceSession.flushVaultSave();
         return;
@@ -354,15 +373,20 @@ try {
       return coordinator.flush();
     },
     hasPendingChanges() {
+      if (workspaceSession?.isVaultReconnectRequired()) {
+        return workspaceSession.hasBlockedPendingChanges();
+      }
       if (workspaceSession?.isVaultSaveActive()) {
         return workspaceSession.hasVaultPendingWork() || Boolean(workspaceSession.getRuntimeState().sync.conflict);
       }
       return coordinator.hasPendingChanges();
     },
     reset() {
+      workspaceSession?.assertLegacyStorageWritable();
       return repository.reset();
     },
     createSnapshot(document, reason) {
+      workspaceSession?.assertLegacyStorageWritable();
       return repository.createSnapshot(document, reason);
     },
     listSnapshots() {
@@ -376,7 +400,14 @@ try {
           authorityLabel: "IndexedDB 工作区",
           sync: { conflict: null, lastExternalMessage: null, invalidFiles: [] },
           vaultDirectoryName: null,
-          vaultAuthorityEnabled: false
+          vaultAuthorityEnabled: false,
+          connection: "disconnected",
+          connectionIssue: null,
+          saveBlocked: false,
+          reconnectDirty: false,
+          experimentalVaultBadge: false,
+          blockedActionLabel: "恢复 Vault",
+          blockedActionMessage: ""
         };
       },
       getMode() {
@@ -389,6 +420,9 @@ try {
       },
       activateVaultAuthority(document) {
         return workspaceSession!.activateVaultAuthority(document);
+      },
+      reconnectVaultAuthority() {
+        return workspaceSession!.reconnectVaultAuthority();
       },
       switchToLegacyMode() {
         return workspaceSession!.switchToLegacyMode();
@@ -413,6 +447,9 @@ try {
       },
       simulateTestVaultExternalRename(from, to) {
         workspaceSession?.simulateTestVaultExternalRename(from, to);
+      },
+      simulateReconnectRequiredForTest(directoryName, issue) {
+        workspaceSession?.simulateReconnectRequiredForTest(directoryName, issue);
       },
       readTestVaultFile(path) {
         return workspaceSession?.readTestVaultFile(path) ?? null;
@@ -464,7 +501,14 @@ try {
           authorityLabel: "不可用",
           sync: { conflict: null, lastExternalMessage: null, invalidFiles: [] },
           vaultDirectoryName: null,
-          vaultAuthorityEnabled: false
+          vaultAuthorityEnabled: false,
+          connection: "disconnected" as const,
+          connectionIssue: null,
+          saveBlocked: false,
+          reconnectDirty: false,
+          experimentalVaultBadge: false,
+          blockedActionLabel: "恢复 Vault",
+          blockedActionMessage: ""
         };
       },
       getMode() {
@@ -476,6 +520,9 @@ try {
         throw initializationError;
       },
       async activateVaultAuthority() {
+        throw initializationError;
+      },
+      async reconnectVaultAuthority() {
         throw initializationError;
       },
       async switchToLegacyMode() {
@@ -498,6 +545,9 @@ try {
         throw initializationError;
       },
       simulateTestVaultExternalRename() {
+        throw initializationError;
+      },
+      simulateReconnectRequiredForTest() {
         throw initializationError;
       },
       readTestVaultFile() {

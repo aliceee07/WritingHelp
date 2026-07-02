@@ -848,6 +848,52 @@ kbd {
   max-width: 140px;
 }
 
+.vault-experimental-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #2f5ea8;
+  font-size: 9px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.vault-reconnect-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: min(280px, 100%);
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fff0f0;
+  color: #8a2f2f;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.vault-reconnect-message {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vault-reconnect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vault-reconnect-actions .compact {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .vault-conflict-banner {
   max-width: 280px;
   padding: 4px 8px;

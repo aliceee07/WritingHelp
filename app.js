@@ -2275,6 +2275,39 @@ function migrateProject(project) {
 }
 
 function loadWorkspace() {
+  const vaultState = window.actCanvasRuntime?.vault?.getState?.();
+  if (vaultState?.connection === "reconnect-required") {
+    const persistedWorkspace = window.actCanvasRuntime?.initialWorkspace;
+    if (persistedWorkspace) {
+      try {
+        const migrated = window.actCanvasRuntime.migrate(persistedWorkspace);
+        const validation = window.actCanvasRuntime.validate(migrated);
+        if (validation.valid) {
+          return migrated;
+        }
+      } catch {
+        // fall through to reconnect empty state
+      }
+    }
+    workspaceLoadIssue = {
+      type: "vault-reconnect",
+      source: "vault",
+      key: "reconnect-required",
+      raw: "",
+      message: vaultState.vaultDirectoryName
+        ? `Vault 目录「${vaultState.vaultDirectoryName}」需要重新授权；重连前不会保存任何更改。`
+        : "Vault 需要重新授权；重连前不会保存任何更改。"
+    };
+    return {
+      schemaVersion: 8,
+      revision: 0,
+      activeProjectId: null,
+      projects: [],
+      activeGameProjectId: null,
+      gameProjects: []
+    };
+  }
+
   const persistedWorkspace = window.actCanvasRuntime?.initialWorkspace;
   if (persistedWorkspace) {
     try {
@@ -2944,15 +2977,54 @@ const els = {
   vaultConflictMessage: document.querySelector("#vaultConflictMessage"),
   vaultExportWarningModal: document.querySelector("#vaultExportWarningModal"),
   vaultExportWarningList: document.querySelector("#vaultExportWarningList"),
-  openVaultButton: document.querySelector("#openVaultButton")
+  openVaultButton: document.querySelector("#openVaultButton"),
+  vaultExperimentalBadge: document.querySelector("#vaultExperimentalBadge"),
+  vaultReconnectBanner: document.querySelector("#vaultReconnectBanner"),
+  vaultReconnectMessage: document.querySelector("#vaultReconnectMessage"),
+  vaultReconnectButton: document.querySelector("#vaultReconnectButton"),
+  vaultSwitchLegacyButton: document.querySelector("#vaultSwitchLegacyButton")
 };
+
+function renderVaultBlockedSaveIndicator(blocked, message = "") {
+  if (!els.saveState) return;
+  if (blocked) {
+    els.saveState.dataset.vaultBlocked = "true";
+    els.saveState.dataset.status = "error";
+    const label = els.saveState.querySelector("strong");
+    if (label) label.textContent = "保存已阻断";
+    if (els.workspaceStorageState) {
+      els.workspaceStorageState.textContent = "不可用";
+      els.workspaceStorageState.classList.add("storage-error");
+    }
+    els.saveState.title = message || "Vault 连接不可用，重连前不会写入任何存储。";
+    return;
+  }
+  if (els.saveState.dataset.vaultBlocked !== "true") return;
+  delete els.saveState.dataset.vaultBlocked;
+  els.saveState.dataset.status = "idle";
+  const label = els.saveState.querySelector("strong");
+  if (label) label.textContent = "准备就绪";
+  if (els.workspaceStorageState) {
+    els.workspaceStorageState.textContent = "已开启";
+    els.workspaceStorageState.classList.remove("storage-error");
+  }
+  els.saveState.title = "";
+}
 
 function applyVaultRuntimeState(vaultState) {
   const label = vaultState.authorityLabel || "IndexedDB 工作区";
   if (els.authoritySourceLabel) els.authoritySourceLabel.textContent = label;
   if (els.workspaceAuthorityState) els.workspaceAuthorityState.textContent = label;
+  if (els.vaultExperimentalBadge) {
+    els.vaultExperimentalBadge.hidden = !vaultState.experimentalVaultBadge;
+  }
+  const reconnectRequired = vaultState.connection === "reconnect-required";
   if (els.openVaultButton) {
-    els.openVaultButton.hidden = !vaultState.vaultAuthorityEnabled;
+    const showOpenVault =
+      vaultState.vaultAuthorityEnabled &&
+      reconnectRequired &&
+      vaultState.connectionIssue === "handle-missing";
+    els.openVaultButton.hidden = !showOpenVault;
   }
   document.querySelectorAll("[data-workspace-action='switch-vault-mode']").forEach((button) => {
     button.hidden = !vaultState.vaultAuthorityEnabled || vaultState.mode === "vault";
@@ -2960,6 +3032,20 @@ function applyVaultRuntimeState(vaultState) {
   document.querySelectorAll("[data-workspace-action='switch-legacy-mode']").forEach((button) => {
     button.hidden = vaultState.mode !== "vault" || !vaultState.vaultAuthorityEnabled;
   });
+
+  if (els.vaultReconnectBanner) {
+    els.vaultReconnectBanner.hidden = !reconnectRequired;
+    if (reconnectRequired && els.vaultReconnectMessage) {
+      els.vaultReconnectMessage.textContent =
+        vaultState.blockedActionMessage ||
+        "Vault 连接不可用。重连前不会写入 Vault 或 IndexedDB。";
+    }
+  }
+  if (els.vaultReconnectButton) {
+    els.vaultReconnectButton.textContent = vaultState.blockedActionLabel || "恢复 Vault";
+  }
+  renderVaultBlockedSaveIndicator(reconnectRequired, vaultState.blockedActionMessage);
+
   const conflict = vaultState.sync?.conflict;
   if (els.vaultConflictBanner) {
     if (conflict?.conflicts?.length) {
@@ -3006,7 +3092,6 @@ function updateSaveStatus(status, label) {
   els.workspaceStorageState.textContent = failed ? "不可用" : "已开启";
   els.workspaceStorageState.classList.toggle("storage-error", failed);
   els.saveState.title = failed && lastSaveError ? lastSaveError.message : "";
-  updateVaultUiState();
 }
 
 async function exportWorkspaceVault(confirmed = false) {
@@ -3075,23 +3160,81 @@ async function activateVaultAuthority() {
     showToast("Vault 权威模式尚未开放，请使用实验性导出");
     return;
   }
-  els.workspaceMenu.hidden = true;
-  const result = await window.actCanvasRuntime.vault.activateVaultAuthority(currentWorkspaceDocument());
-  if (!result.ok) {
-    showToast(result.message || "切换失败");
-    return;
+  try {
+    els.workspaceMenu.hidden = true;
+    const result = await window.actCanvasRuntime.vault.activateVaultAuthority(currentWorkspaceDocument());
+    if (!result.ok) {
+      showToast(result.message || "切换失败");
+      return;
+    }
+    if (result.document) applyVaultDocumentRefresh(result.document);
+    showToast(result.message);
+    updateVaultUiState();
+  } catch (error) {
+    const canceled = error instanceof Error && error.name === "AbortError";
+    showToast(canceled ? "已取消选择 Vault 目录" : error instanceof Error ? error.message : "切换失败");
+    updateVaultUiState();
   }
-  if (result.document) applyVaultDocumentRefresh(result.document);
-  showToast(result.message);
-  updateVaultUiState();
+}
+
+async function confirmVaultBlockedAction(proceed) {
+  await confirmDocumentDirtyBeforeSwitch(async () => {
+    const vaultState = window.actCanvasRuntime.vault.getState();
+    if (vaultState.saveBlocked && window.actCanvasRuntime.hasPendingChanges()) {
+      const confirmed = window.confirm(
+        "当前有未保存的修改（保存已阻断）。继续将放弃这些修改，确定吗？"
+      );
+      if (!confirmed) return;
+    }
+    await proceed();
+  });
 }
 
 async function switchToLegacyMode() {
+  await confirmVaultBlockedAction(async () => {
+    try {
+      els.workspaceMenu.hidden = true;
+      const legacy = await window.actCanvasRuntime.vault.switchToLegacyMode();
+      if (legacy) applyVaultDocumentRefresh(legacy);
+      workspaceLoadIssue = null;
+      showToast("已切回 IndexedDB 权威模式");
+      updateVaultUiState();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "无法切回 IndexedDB");
+      updateVaultUiState();
+    }
+  });
+}
+
+async function reconnectVaultAuthority() {
+  await confirmVaultBlockedAction(async () => {
+    const result = await window.actCanvasRuntime.vault.reconnectVaultAuthority();
+    if (!result.ok) {
+      showToast(result.message || "恢复失败");
+      updateVaultUiState();
+      return;
+    }
+    workspaceLoadIssue = null;
+    if (result.document) applyVaultDocumentRefresh(result.document);
+    showToast(result.message);
+    updateVaultUiState();
+  });
+}
+
+async function openVaultDirectory() {
+  if (!window.actCanvasRuntime.vault.authorityModeEnabled) {
+    showToast("Vault 权威模式尚未开放");
+    return;
+  }
   els.workspaceMenu.hidden = true;
-  const legacy = await window.actCanvasRuntime.vault.switchToLegacyMode();
-  if (legacy) applyVaultDocumentRefresh(legacy);
-  showToast("已切回 IndexedDB 权威模式");
-  updateVaultUiState();
+  const vaultState = window.actCanvasRuntime.vault.getState();
+  if (vaultState.saveBlocked) {
+    await reconnectVaultAuthority();
+    return;
+  }
+  await confirmVaultBlockedAction(async () => {
+    await activateVaultAuthority();
+  });
 }
 
 function applyVaultDocumentRefresh(document) {
@@ -9464,6 +9607,7 @@ document.querySelectorAll("[data-workspace-action]").forEach((button) => {
       els.workspaceImportInput.click();
     }
     if (action === "export-vault") void exportWorkspaceVault();
+    if (action === "open-vault") void openVaultDirectory();
     if (action === "switch-vault-mode") void activateVaultAuthority();
     if (action === "switch-legacy-mode") void switchToLegacyMode();
   });
@@ -10005,6 +10149,18 @@ window.addEventListener("keydown", (event) => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void window.actCanvasRuntime.flush();
 });
+
+if (els.vaultReconnectButton) {
+  els.vaultReconnectButton.addEventListener("click", () => {
+    void reconnectVaultAuthority();
+  });
+}
+
+if (els.vaultSwitchLegacyButton) {
+  els.vaultSwitchLegacyButton.addEventListener("click", () => {
+    void switchToLegacyMode();
+  });
+}
 
 if (els.vaultConflictBanner) {
   els.vaultConflictBanner.addEventListener("click", () => {

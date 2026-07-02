@@ -209,6 +209,14 @@
           <div class="topbar-actions">
             <div class="authority-badge" id="authorityBadge" title="当前业务数据权威源">
               <small>权威源</small><strong id="authoritySourceLabel">IndexedDB</strong>
+              <span class="vault-experimental-badge" id="vaultExperimentalBadge" hidden>实验性 Vault</span>
+            </div>
+            <div class="vault-reconnect-banner" id="vaultReconnectBanner" hidden role="alert">
+              <p class="vault-reconnect-message" id="vaultReconnectMessage"></p>
+              <div class="vault-reconnect-actions">
+                <button type="button" class="secondary-button compact" id="vaultReconnectButton">重新授权</button>
+                <button type="button" class="secondary-button compact" id="vaultSwitchLegacyButton">改用 IndexedDB</button>
+              </div>
             </div>
             <div class="vault-conflict-banner" id="vaultConflictBanner" hidden role="alert"></div>
             <div class="saved-state" id="saveState" data-status="idle"><span></span><strong>准备就绪</strong></div>

@@ -44,6 +44,111 @@ test("vault authority switch stays hidden while feature is disabled", async ({ p
   await waitSaved(page);
   await page.locator("#workspaceButton").click();
   await expect(page.locator("[data-workspace-action='switch-vault-mode']")).toBeHidden();
+  await expect(page.locator("#vaultExperimentalBadge")).toBeHidden();
+});
+
+test("dogfood URL reveals vault controls and experimental badge", async ({ page }) => {
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  await expect(page.locator("#vaultExperimentalBadge")).toBeVisible();
+  await page.locator("#workspaceButton").click();
+  await expect(page.locator("[data-workspace-action='switch-vault-mode']")).toBeVisible();
+});
+
+test("reconnect banner fits 390px viewport without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  await page.evaluate(() => {
+    window.actCanvasRuntime.vault.simulateReconnectRequiredForTest("窄屏测试目录", "permission-required");
+  });
+  await expect(page.locator("#vaultReconnectBanner")).toBeVisible();
+  await expect(page.locator("#vaultReconnectButton")).toBeVisible();
+  await expect(page.locator("#vaultSwitchLegacyButton")).toBeVisible();
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth > root.clientWidth + 1;
+  });
+  expect(overflow).toBe(false);
+});
+
+test("reconnect banner does not recurse or throw page errors", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  await page.evaluate(() => {
+    window.actCanvasRuntime.vault.simulateReconnectRequiredForTest("递归检测", "permission-required");
+  });
+  await expect(page.locator("#vaultReconnectBanner")).toBeVisible();
+  await expect(page.locator("#saveState")).toHaveAttribute("data-status", "error");
+  await page.waitForTimeout(300);
+  expect(pageErrors.some((message) => /Maximum call stack|RangeError/i.test(message))).toBe(false);
+});
+
+test("blocked reconnect edits mark pending changes for beforeunload", async ({ page }) => {
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  const workspace = await readWorkspaceFromIndexedDb(page);
+  const pending = await page.evaluate((document) => {
+    window.actCanvasRuntime.vault.simulateReconnectRequiredForTest("dirty-test", "permission-required");
+    const edited = {
+      ...document,
+      projects: [{ ...document.projects[0], name: "阻断期编辑" }]
+    };
+    window.actCanvasRuntime.save(edited);
+    return window.actCanvasRuntime.hasPendingChanges();
+  }, workspace);
+  expect(pending).toBe(true);
+});
+
+test("canceling legacy switch during blocked state keeps current document", async ({ page }) => {
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  const workspace = await readWorkspaceFromIndexedDb(page);
+  await page.evaluate((document) => {
+    window.actCanvasRuntime.vault.simulateReconnectRequiredForTest("cancel-switch", "permission-required");
+    const edited = {
+      ...document,
+      projects: [{ ...document.projects[0], name: "取消切换保留" }]
+    };
+    window.actCanvasRuntime.save(edited);
+    window.confirm = () => false;
+  }, workspace);
+  await page.locator("#vaultSwitchLegacyButton").click();
+  const status = await page.evaluate(() => ({
+    blocked: window.actCanvasRuntime.vault.getState().saveBlocked,
+    pending: window.actCanvasRuntime.hasPendingChanges(),
+    mode: window.actCanvasRuntime.vault.getMode()
+  }));
+  expect(status.blocked).toBe(true);
+  expect(status.pending).toBe(true);
+  expect(status.mode).toBe("vault");
+});
+
+test("accepting legacy switch replaces document after blocked dirty confirm", async ({ page }) => {
+  await page.goto("/?vaultAuthority=1");
+  await waitSaved(page);
+  const workspace = await readWorkspaceFromIndexedDb(page);
+  const originalName = workspace.projects[0]?.name ?? "";
+  await page.evaluate((document) => {
+    window.actCanvasRuntime.vault.simulateReconnectRequiredForTest("accept-switch", "permission-required");
+    const edited = {
+      ...document,
+      projects: [{ ...document.projects[0], name: "应被丢弃的阻断编辑" }]
+    };
+    window.actCanvasRuntime.save(edited);
+    window.confirm = () => true;
+  }, workspace);
+  await page.locator("#vaultSwitchLegacyButton").click();
+  await expect(page.locator("#authoritySourceLabel")).toContainText("IndexedDB");
+  await expect(page.locator("#saveState")).not.toHaveAttribute("data-status", "error");
+  await expect(page.locator("#workspaceStorageState")).toHaveText("已开启");
+  const after = await readWorkspaceFromIndexedDb(page);
+  expect(after.projects[0]?.name).toBe(originalName);
+  expect(after.projects[0]?.name).not.toBe("应被丢弃的阻断编辑");
+  const pending = await page.evaluate(() => window.actCanvasRuntime.hasPendingChanges());
+  expect(pending).toBe(false);
 });
 
   test("legacy workspace can export vault experimentally", async ({ page }) => {

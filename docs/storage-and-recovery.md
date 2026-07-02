@@ -129,3 +129,41 @@ IndexedDB 初始化失败时保存状态显示“不可用”，不会显示虚�
 删除 `actcanvas-vault-cache` 后，实验性 Vault 模式可从已打开的目录或测试 FileSet 重新 `refreshFromVault()` 重建 UI 状态。部分写入失败时 journal 持久化到 `.actcanvas/recovery/pending-journal.json`，重启后可回滚恢复。
 
 顶栏 **权威源** 指示器与工作区菜单 **权威数据源** 行反映当前模式；开关关闭时 Vault 权威切换入口隐藏。
+
+### Dogfood 启用（内部验证）
+
+默认不向所有用户开放。仅以下任一方式**显式**启用实验性 Vault 权威模式：
+
+| 方式 | 操作 |
+|------|------|
+| URL 参数 | 访问 `?vaultAuthority=1` |
+| localStorage | 设置 `actcanvas.experimental.vault-authority` = `enabled` |
+| 构建时（可选） | `VITE_ENABLE_VAULT_AUTHORITY=true` |
+
+启用后顶栏显示 **实验性 Vault** 标记，工作区菜单出现 Vault 切换入口。
+
+**关闭 / 回退：**
+
+1. 移除 URL 参数并刷新；或删除 localStorage 键 `actcanvas.experimental.vault-authority`。
+2. 若当前处于 Vault 模式，使用 reconnect 横幅或工作区菜单 **改用 IndexedDB** 切回 `legacy-indexeddb`。
+3. 构建时开关仅影响该构建产物，生产默认构建不设置该变量。
+
+### 目录权限与重连（实验性）
+
+Vault 模式启动恢复目录句柄时仅调用 `queryPermission({ mode: "readwrite" })`，**不会**在启动阶段调用 `requestPermission`（通常需要用户手势）。`queryPermission` 抛异常时进入 blocked 并尽量展示缓存，不会触发 `requestPermission`。
+
+| 连接状态 | 含义 |
+|----------|------|
+| `connected` | 目录已授权，watcher 与保存协调器活跃 |
+| `reconnect-required` | Vault 模式保存阻断（save-blocked）；可读缓存文档 |
+| `disconnected` | 仅用于 `legacy-indexeddb` 模式，非 Vault blocked |
+
+| `connectionIssue` | 含义 | 用户操作 |
+|-------------------|------|----------|
+| `permission-required` | 句柄存在但权限 prompt/denied | 重新授权 |
+| `handle-missing` | 目录句柄丢失 | 重新选择已有 Vault 目录 |
+| `invalid-vault` | Markdown/manifest/校验失败 | 修复文件后重试读取 |
+| `recovery-failed` | journal 恢复失败 | 修复 recovery 后重试 |
+| `repository-error` | 打开/查询异常 | 重试读取或重新选择 |
+
+blocked 期间 `runtime.save` 仅在内存记录 reconnect dirty，**不写 Vault、不写 legacy IndexedDB**；`hasPendingChanges()` 为 true 时可触发 `beforeunload` 提示。切回 IndexedDB 或重连成功前须经脏态确认；失败时保持 dirty。

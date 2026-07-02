@@ -27,6 +27,7 @@ import {
   incrementalVaultScan,
   type BrowserVaultWatcherCache
 } from "./browser-vault-watcher";
+import { requestVaultDirectoryPermission } from "./vault-directory-permission";
 import {
   classifyVaultFileKind,
   versionedTextFileFromContent
@@ -403,18 +404,22 @@ async function ensureParentDirectory(
   return current;
 }
 
-export async function loadVaultFromDirectoryHandle(
+/** Connect repository after permission is already granted (startup query or post-request). */
+export async function connectBrowserVaultRepository(
   handle: FileSystemDirectoryHandle
 ): Promise<BrowserVaultRepository> {
-  if ((handle as FileSystemDirectoryHandle & { requestPermission?: (d: { mode: string }) => Promise<PermissionState> }).requestPermission) {
-    const permission = await (
-      handle as FileSystemDirectoryHandle & { requestPermission: (d: { mode: string }) => Promise<PermissionState> }
-    ).requestPermission({ mode: "readwrite" });
-    if (permission !== "granted") {
-      throw new Error("未获得 Vault 目录读写权限");
-    }
-  }
   const repo = new BrowserVaultRepository(handle);
   await repo.acknowledgeWatcher();
   return repo;
+}
+
+/** User-gesture path: request readwrite permission then connect. */
+export async function loadVaultFromDirectoryHandle(
+  handle: FileSystemDirectoryHandle
+): Promise<BrowserVaultRepository> {
+  const permission = await requestVaultDirectoryPermission(handle);
+  if (permission !== "granted") {
+    throw new Error("未获得 Vault 目录读写权限");
+  }
+  return connectBrowserVaultRepository(handle);
 }
