@@ -1,6 +1,6 @@
 import { VaultPath } from "../../vault/model/vault-path";
-import { createContentHash } from "../../vault/model/file-version";
 import type { VersionedTextFile } from "../../vault/model/versioned-text-file";
+import type { VaultOpaqueFile } from "../../vault/model/vault-opaque-file";
 import type { VaultEntry } from "../../vault/model/vault-entry";
 import type {
   CommitFileChange,
@@ -10,11 +10,7 @@ import type {
   VaultSnapshot,
   VaultWatchEvent
 } from "../../vault/repository/vault-repository-types";
-import {
-  detectVaultWatchEvents,
-  snapshotFromFiles as watcherSnapshotFromFiles,
-  type VaultWatcherSnapshot
-} from "../../vault/sync/vault-watcher";
+import { snapshotFromFiles as watcherSnapshotFromFiles } from "../../vault/sync/vault-watcher";
 import {
   ownershipErrorsFromUnresolved,
   readPersistedEntityPathIndex,
@@ -25,65 +21,38 @@ import { partitionVaultFiles } from "../../vault/export/vault-merge";
 import { isPreservedVaultPath } from "../../vault/export/vault-managed-paths";
 import { recoverPersistedVaultJournal } from "../../vault/repository/vault-recovery-store";
 import type { VaultJournalRecoveryState } from "../../vault/repository/vault-recovery-errors";
-
-function versionedFile(path: VaultPath, content: string): VersionedTextFile {
-  return {
-    path,
-    content,
-    encoding: "utf-8",
-    version: { hash: createContentHash(content), updatedAt: new Date().toISOString() },
-    lineEnding: content.includes("\r\n") ? "crlf" : "lf"
-  };
-}
-
-async function readDirectoryRecursive(
-  handle: FileSystemDirectoryHandle,
-  prefix = ""
-): Promise<Map<string, VersionedTextFile>> {
-  const files = new Map<string, VersionedTextFile>();
-  const directory = handle as FileSystemDirectoryHandle & {
-    values(): AsyncIterableIterator<FileSystemHandle>;
-  };
-  for await (const entry of directory.values()) {
-    const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.kind === "directory") {
-      const nested = await readDirectoryRecursive(entry as FileSystemDirectoryHandle, relativePath);
-      for (const [path, file] of nested) files.set(path, file);
-      continue;
-    }
-    const fileHandle = entry as FileSystemFileHandle;
-    const blob = await (await fileHandle.getFile()).text();
-    files.set(relativePath, versionedFile(VaultPath.fromString(relativePath), blob));
-  }
-  return files;
-}
-
-async function ensureParentDirectory(
-  root: FileSystemDirectoryHandle,
-  relativePath: string
-): Promise<FileSystemDirectoryHandle> {
-  const segments = relativePath.split("/").filter(Boolean);
-  const fileName = segments.pop();
-  if (!fileName) return root;
-  let current = root;
-  for (const segment of segments) {
-    current = await current.getDirectoryHandle(segment, { create: true });
-  }
-  return current;
-}
+import {
+  detectManagedWatchEvents,
+  emptyBrowserVaultWatcherCache,
+  incrementalVaultScan,
+  type BrowserVaultWatcherCache
+} from "./browser-vault-watcher";
+import {
+  classifyVaultFileKind,
+  versionedTextFileFromContent
+} from "./vault-file-inventory";
 
 function buildVaultSnapshot(
-  files: Map<string, VersionedTextFile>,
+  textByPath: Map<string, VersionedTextFile>,
+  opaqueFiles: VaultOpaqueFile[],
   entityPathIndexInput: Record<string, string>
 ): VaultSnapshot {
-  const pathsOnDisk = new Set(files.keys());
-  const entries: VaultEntry[] = [...files.values()].map((file) => ({
-    path: file.path,
-    isDirectory: false,
-    version: file.version
-  }));
-  const manifest = files.get("ActCanvas.md") ?? versionedFile(VaultPath.fromString("ActCanvas.md"), "");
-  const withoutManifest = [...files.values()].filter((file) => file.path.toString() !== "ActCanvas.md");
+  const pathsOnDisk = new Set([...textByPath.keys(), ...opaqueFiles.map((file) => file.path.toString())]);
+  const textFiles = [...textByPath.values()];
+  const entries: VaultEntry[] = [
+    ...textFiles.map((file) => ({
+      path: file.path,
+      isDirectory: false,
+      version: file.version
+    })),
+    ...opaqueFiles.map((file) => ({
+      path: file.path,
+      isDirectory: false,
+      version: file.version
+    }))
+  ];
+  const manifest = textByPath.get("ActCanvas.md") ?? versionedTextFileFromContent("ActCanvas.md", "");
+  const withoutManifest = textFiles.filter((file) => file.path.toString() !== "ActCanvas.md");
   const { index: entityPathIndex, knownManagedPaths, unresolved } = reconcileEntityPathIndex(
     [manifest, ...withoutManifest],
     entityPathIndexInput
@@ -100,6 +69,7 @@ function buildVaultSnapshot(
       files: managed.filter((file) => !file.path.toString().endsWith(".canvas")),
       canvasFiles: managed.filter((file) => file.path.toString().endsWith(".canvas")),
       preservedFiles: preserved,
+      opaqueFiles: opaqueFiles.length ? opaqueFiles : undefined,
       entityPathIndex,
       entityPathOwnershipErrors: entityPathOwnershipErrors.length ? entityPathOwnershipErrors : undefined
     },
@@ -108,13 +78,25 @@ function buildVaultSnapshot(
   };
 }
 
+export interface BrowserVaultRepositoryOptions {
+  pollIntervalMs?: number;
+}
+
 export class BrowserVaultRepository implements VaultRepository {
   readonly kind = "browser-fs" as const;
   private listeners = new Set<(event: VaultWatchEvent) => void>();
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private watcherSnapshot: VaultWatcherSnapshot = watcherSnapshotFromFiles([]);
+  private pollIntervalMs: number;
+  private cache: BrowserVaultWatcherCache = emptyBrowserVaultWatcherCache();
+  private textReadLog: string[] = [];
+  private lastEntityPathIndex: Record<string, string> = {};
 
-  constructor(private rootHandle: FileSystemDirectoryHandle) {}
+  constructor(
+    private rootHandle: FileSystemDirectoryHandle,
+    options: BrowserVaultRepositoryOptions = {}
+  ) {
+    this.pollIntervalMs = options.pollIntervalMs ?? 1500;
+  }
 
   static async pickDirectory(): Promise<BrowserVaultRepository> {
     const picker = (window as Window & {
@@ -134,9 +116,17 @@ export class BrowserVaultRepository implements VaultRepository {
   }
 
   async open(): Promise<VaultSnapshot> {
-    const files = await readDirectoryRecursive(this.rootHandle);
+    const scanned = await incrementalVaultScan(this.rootHandle, this.cache, {
+      textReadLog: this.textReadLog
+    });
+    this.cache = {
+      inventory: scanned.inventory,
+      textByPath: scanned.textByPath,
+      watcherSnapshot: this.cache.watcherSnapshot
+    };
     const entityPathIndex = await readPersistedEntityPathIndex(this);
-    return buildVaultSnapshot(files, entityPathIndex);
+    this.lastEntityPathIndex = entityPathIndex;
+    return buildVaultSnapshot(scanned.textByPath, scanned.opaqueFiles, entityPathIndex);
   }
 
   async read(path: VaultPath): Promise<VaultReadResult> {
@@ -150,8 +140,23 @@ export class BrowserVaultRepository implements VaultRepository {
         current = await current.getDirectoryHandle(segment);
       }
       const fileHandle = await current.getFileHandle(fileName);
-      const content = await (await fileHandle.getFile()).text();
-      return { file: versionedFile(path, content) };
+      const diskFile = await fileHandle.getFile();
+      const mediaType = diskFile.type;
+      if (classifyVaultFileKind(key, mediaType) === "opaque") {
+        return { file: null };
+      }
+      this.textReadLog.push(key);
+      const content = await diskFile.text();
+      const file = versionedTextFileFromContent(key, content);
+      this.cache.textByPath.set(key, file);
+      this.cache.inventory.set(key, {
+        path: key,
+        byteLength: diskFile.size,
+        lastModified: diskFile.lastModified,
+        mediaType,
+        kind: "text-candidate"
+      });
+      return { file };
     } catch {
       return { file: null };
     }
@@ -168,6 +173,10 @@ export class BrowserVaultRepository implements VaultRepository {
       const key = change.path.toString();
       if (isPreservedVaultPath(key)) {
         conflicts.push({ path: key, reason: "禁止修改保留文件" });
+        continue;
+      }
+      if (classifyVaultFileKind(key, this.cache.inventory.get(key)?.mediaType ?? "") === "opaque") {
+        conflicts.push({ path: key, reason: "禁止修改二进制附件" });
         continue;
       }
       const hashPath = change.moveFrom ?? change.path;
@@ -206,6 +215,8 @@ export class BrowserVaultRepository implements VaultRepository {
           let current = this.rootHandle;
           for (const segment of segments) current = await current.getDirectoryHandle(segment);
           await current.removeEntry(fileName);
+          this.cache.textByPath.delete(key);
+          this.cache.inventory.delete(key);
           written.push(key);
         } catch {
           return {
@@ -225,6 +236,10 @@ export class BrowserVaultRepository implements VaultRepository {
             let current = this.rootHandle;
             for (const segment of fromSegments) current = await current.getDirectoryHandle(segment);
             await current.removeEntry(fromName);
+          }
+          if (this.cache.textByPath.has(fromKey)) {
+            this.cache.textByPath.delete(fromKey);
+            this.cache.inventory.delete(fromKey);
           }
         } catch {
           return {
@@ -247,6 +262,7 @@ export class BrowserVaultRepository implements VaultRepository {
         const writable = await fileHandle.createWritable();
         await writable.write(change.content);
         await writable.close();
+        this.cache.textByPath.set(key, versionedTextFileFromContent(key, change.content));
         written.push(key);
       } catch {
         return {
@@ -266,7 +282,7 @@ export class BrowserVaultRepository implements VaultRepository {
       void this.refreshWatcherSnapshot();
       this.pollTimer = globalThis.setInterval(() => {
         void this.pollExternalChanges();
-      }, 1500);
+      }, this.pollIntervalMs);
     }
     return () => {
       this.listeners.delete(listener);
@@ -293,6 +309,7 @@ export class BrowserVaultRepository implements VaultRepository {
     const writable = await fileHandle.createWritable();
     await writable.write(content);
     await writable.close();
+    this.cache.textByPath.set(relativePath, versionedTextFileFromContent(relativePath, content));
   }
 
   async readRecoveryFile(relativePath: string): Promise<string | null> {
@@ -308,6 +325,8 @@ export class BrowserVaultRepository implements VaultRepository {
       let current = this.rootHandle;
       for (const segment of segments) current = await current.getDirectoryHandle(segment);
       await current.removeEntry(fileName);
+      this.cache.textByPath.delete(relativePath);
+      this.cache.inventory.delete(relativePath);
     } catch {
       // already cleared
     }
@@ -317,34 +336,71 @@ export class BrowserVaultRepository implements VaultRepository {
     return recoverPersistedVaultJournal(this);
   }
 
+  async testPollOnce(): Promise<VaultWatchEvent[]> {
+    return this.pollExternalChanges();
+  }
+
+  testGetTextReadPaths(): string[] {
+    return [...this.textReadLog];
+  }
+
+  testResetTextReadLog(): void {
+    this.textReadLog = [];
+  }
+
+  testSetPollIntervalMs(intervalMs: number): void {
+    this.pollIntervalMs = intervalMs;
+  }
+
   private emit(event: VaultWatchEvent): void {
     for (const listener of this.listeners) listener(event);
   }
 
   private async refreshWatcherSnapshot(): Promise<void> {
     const snapshot = await this.open();
-    const all = [
+    const managed = [
       snapshot.fileSet.manifest,
       ...snapshot.fileSet.files,
-      ...snapshot.fileSet.canvasFiles,
-      ...(snapshot.fileSet.preservedFiles ?? [])
+      ...snapshot.fileSet.canvasFiles
     ];
-    this.watcherSnapshot = watcherSnapshotFromFiles(all);
+    this.cache.watcherSnapshot = watcherSnapshotFromFiles(managed);
   }
 
-  private async pollExternalChanges(): Promise<void> {
-    const snapshot = await this.open();
-    const all = [
+  private async pollExternalChanges(): Promise<VaultWatchEvent[]> {
+    const scanned = await incrementalVaultScan(this.rootHandle, this.cache, {
+      textReadLog: this.textReadLog
+    });
+    this.cache.inventory = scanned.inventory;
+    this.cache.textByPath = scanned.textByPath;
+
+    const entityPathIndex = this.lastEntityPathIndex;
+    const snapshot = buildVaultSnapshot(scanned.textByPath, scanned.opaqueFiles, entityPathIndex);
+    const managed = [
       snapshot.fileSet.manifest,
       ...snapshot.fileSet.files,
-      ...snapshot.fileSet.canvasFiles,
-      ...(snapshot.fileSet.preservedFiles ?? [])
+      ...snapshot.fileSet.canvasFiles
     ];
-    const current = watcherSnapshotFromFiles(all);
-    const events = detectVaultWatchEvents(this.watcherSnapshot, current);
+    const events = detectManagedWatchEvents(this.cache.watcherSnapshot, managed);
     for (const event of events) this.emit(event);
-    if (events.length) this.watcherSnapshot = current;
+    if (events.length) {
+      this.cache.watcherSnapshot = watcherSnapshotFromFiles(managed);
+    }
+    return events;
   }
+}
+
+async function ensureParentDirectory(
+  root: FileSystemDirectoryHandle,
+  relativePath: string
+): Promise<FileSystemDirectoryHandle> {
+  const segments = relativePath.split("/").filter(Boolean);
+  const fileName = segments.pop();
+  if (!fileName) return root;
+  let current = root;
+  for (const segment of segments) {
+    current = await current.getDirectoryHandle(segment, { create: true });
+  }
+  return current;
 }
 
 export async function loadVaultFromDirectoryHandle(

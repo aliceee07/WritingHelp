@@ -1,5 +1,5 @@
 type DirNode = { kind: "dir"; children: Map<string, DirNode | FileNode> };
-type FileNode = { kind: "file"; content: string };
+type FileNode = { kind: "file"; content: string | Uint8Array; mediaType?: string; lastModified: number };
 
 function isDir(node: DirNode | FileNode): node is DirNode {
   return node.kind === "dir";
@@ -35,28 +35,59 @@ class MemoryFileHandle implements FileSystemFileHandle {
 
   async getFile(): Promise<File> {
     const node = this.parent.children.get(this.fileName);
-    if (!node || !isDir(node)) {
-      const content = (node as FileNode)?.content ?? "";
-      return new File([content], this.fileName, { type: "text/plain" });
+    if (!node || isDir(node)) {
+      throw new Error("not a file");
     }
-    throw new Error("not a file");
+    const fileNode = node as FileNode;
+    const lastModified = fileNode.lastModified;
+    if (fileNode.content instanceof Uint8Array) {
+      const copy = new Uint8Array(fileNode.content);
+      return new File([copy], this.fileName, {
+        type: fileNode.mediaType ?? "application/octet-stream",
+        lastModified
+      });
+    }
+    return new File([fileNode.content], this.fileName, { type: fileNode.mediaType ?? "", lastModified });
   }
 
   async createWritable(): Promise<FileSystemWritableFileStream> {
     const parent = this.parent;
     const fileName = this.fileName;
-    let content = "";
+    let content: string | Uint8Array = "";
     const existing = parent.children.get(fileName);
-    if (existing && !isDir(existing)) content = existing.content;
+    if (existing && !isDir(existing)) {
+      content = existing.content instanceof Uint8Array ? new Uint8Array(existing.content) : existing.content;
+    }
+    let mediaType = (existing && !isDir(existing) ? (existing as FileNode).mediaType : undefined) ?? "";
     return {
       write(data: string | BufferSource | Blob) {
-        if (typeof data === "string") content = data;
-        else if (data instanceof Blob) content = "";
-        else content = new TextDecoder().decode(data);
+        if (typeof data === "string") {
+          content = data;
+          if (mediaType === undefined || mediaType === "") mediaType = "";
+        } else if (data instanceof Uint8Array) {
+          content = new Uint8Array(data);
+          mediaType = "application/octet-stream";
+        } else if (data instanceof ArrayBuffer) {
+          content = new Uint8Array(data);
+          mediaType = "application/octet-stream";
+        } else if (ArrayBuffer.isView(data)) {
+          content = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+          mediaType = "application/octet-stream";
+        } else if (data instanceof Blob) {
+          content = "";
+          mediaType = data.type || "application/octet-stream";
+        } else {
+          content = new TextDecoder().decode(data);
+          mediaType = "text/plain";
+        }
         return Promise.resolve();
       },
       close() {
-        parent.children.set(fileName, { kind: "file", content });
+        const node: FileNode =
+          content instanceof Uint8Array
+            ? { kind: "file", content, mediaType, lastModified: Date.now() }
+            : { kind: "file", content, mediaType, lastModified: Date.now() };
+        parent.children.set(fileName, node);
         return Promise.resolve();
       },
       abort() {
@@ -85,7 +116,7 @@ class MemoryFileHandle implements FileSystemFileHandle {
 class MemoryDirectoryHandle implements FileSystemDirectoryHandle {
   readonly kind = "directory" as const;
   readonly name: string;
-  private readonly node: DirNode;
+  readonly node: DirNode;
 
   constructor(name: string, node?: DirNode) {
     this.name = name;
@@ -111,7 +142,7 @@ class MemoryDirectoryHandle implements FileSystemDirectoryHandle {
       return new MemoryFileHandle(this.node, name);
     }
     if (!options?.create) throw new DOMException("NotFoundError");
-    this.node.children.set(name, { kind: "file", content: "" });
+    this.node.children.set(name, { kind: "file", content: "", mediaType: "", lastModified: Date.now() });
     return new MemoryFileHandle(this.node, name);
   }
 
@@ -159,6 +190,55 @@ export function createMemoryDirectoryHandle(name = "vault"): FileSystemDirectory
   return new MemoryDirectoryHandle(name);
 }
 
+export interface MemoryDirectoryFileOptions {
+  mediaType?: string;
+  lastModified?: number;
+}
+
+function getMemoryRootNode(root: FileSystemDirectoryHandle): DirNode {
+  return (root as MemoryDirectoryHandle).node;
+}
+
+async function resolveMemoryParentNode(
+  root: FileSystemDirectoryHandle,
+  filePath: string,
+  create: boolean
+): Promise<{ parent: DirNode; fileName: string }> {
+  const segments = filePath.split("/").filter(Boolean);
+  const fileName = segments.pop();
+  if (!fileName) throw new Error(`invalid file path: ${filePath}`);
+  let current = getMemoryRootNode(root);
+  for (const segment of segments) {
+    const child = current.children.get(segment);
+    if (!child) {
+      if (!create) throw new DOMException("NotFoundError");
+      const created: DirNode = { kind: "dir", children: new Map() };
+      current.children.set(segment, created);
+      current = created;
+      continue;
+    }
+    if (!isDir(child)) throw new DOMException("InvalidStateError");
+    current = child;
+  }
+  return { parent: current, fileName };
+}
+
+/** Directly set a memory file node (precise mediaType / lastModified for tests). */
+export async function setMemoryDirectoryFile(
+  root: FileSystemDirectoryHandle,
+  filePath: string,
+  content: string | Uint8Array,
+  options: MemoryDirectoryFileOptions = {}
+): Promise<void> {
+  const { parent, fileName } = await resolveMemoryParentNode(root, filePath, true);
+  const existing = parent.children.get(fileName);
+  const lastModified = options.lastModified ?? (existing && !isDir(existing) ? existing.lastModified : Date.now());
+  const mediaType =
+    options.mediaType ??
+    (existing && !isDir(existing) ? existing.mediaType : content instanceof Uint8Array ? "application/octet-stream" : "");
+  parent.children.set(fileName, { kind: "file", content, mediaType, lastModified });
+}
+
 async function resolveParentDirectory(
   root: FileSystemDirectoryHandle,
   filePath: string,
@@ -183,11 +263,35 @@ export async function readMemoryDirectoryFile(
   return (await handle.getFile()).text();
 }
 
+export async function readMemoryDirectoryBytes(
+  root: FileSystemDirectoryHandle,
+  filePath: string
+): Promise<Uint8Array> {
+  const { parent, fileName } = await resolveParentDirectory(root, filePath, false);
+  const handle = await parent.getFileHandle(fileName);
+  const buffer = await (await handle.getFile()).arrayBuffer();
+  return new Uint8Array(buffer);
+}
+
+export async function writeMemoryDirectoryBytes(
+  root: FileSystemDirectoryHandle,
+  filePath: string,
+  bytes: Uint8Array,
+  options: MemoryDirectoryFileOptions = {}
+): Promise<void> {
+  await setMemoryDirectoryFile(root, filePath, bytes, options);
+}
+
 export async function writeMemoryDirectoryFile(
   root: FileSystemDirectoryHandle,
   filePath: string,
-  content: string
+  content: string,
+  options: MemoryDirectoryFileOptions = {}
 ): Promise<void> {
+  if (options.mediaType !== undefined || options.lastModified !== undefined) {
+    await setMemoryDirectoryFile(root, filePath, content, options);
+    return;
+  }
   const { parent, fileName } = await resolveParentDirectory(root, filePath, true);
   const handle = await parent.getFileHandle(fileName, { create: true });
   const writable = await handle.createWritable();

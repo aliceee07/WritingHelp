@@ -104,7 +104,7 @@ IndexedDB 初始化失败时保存状态显示“不可用”，不会显示虚�
 
 1. 为当前 IndexedDB 工作区创建恢复快照。
 2. 内存生成 `VaultFileSet` 并做语义 round-trip 校验。
-3. **生产路径**：打包为 ZIP 下载（`createVaultZipBlob` / `downloadVaultZip`）。
+3. **生产路径**：打包为 ZIP 下载（`createVaultZipBlob` / `downloadVaultZip`）。Legacy ZIP **不承诺**打包任意外部二进制附件，除非显式实现 byte bundle；authority 模式则在用户目录中原地保留 `attachments/` 等二进制文件。
 4. 浏览器目录写入仅在实验开关开启时可用；任一步语义校验失败则不宣称成功。
 
 ### Vault 模式保存（实验性）
@@ -112,6 +112,7 @@ IndexedDB 初始化失败时保存状态显示“不可用”，不会显示虚�
 - 业务命令仍经 `executeWorkspaceCommand` 与 `persistState()`。
 - Vault 模式下 `save()` 提交 **Vault unit of work**（带 expected hash、journal 与 `.actcanvas/recovery` 持久化），成功后更新 `actcanvas-vault-cache`。
 - **受管文件**（`项目/`、`游戏/`、`模板/`、`.canvas`）与 **保留文件**（`.obsidian/`、`attachments/`、普通 Markdown）严格分离；保留文件永不进入 managed delete/update。
+- **二进制附件**（图片、PDF、音频、压缩包等）在 authority 模式下仅以元数据（路径、字节长度、修改时间、MIME）跟踪，不调用 `File.text()`，保存受管 Markdown 后逐字节保持不变。
 - 不在 Vault 模式向 `workspace.current` 写入第二份业务权威文档。
 
 ### 外部变化与冲突（实验性）

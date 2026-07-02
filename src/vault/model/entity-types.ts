@@ -1,5 +1,6 @@
 import type { VaultPath } from "./vault-path";
 import type { VersionedTextFile } from "./versioned-text-file";
+import type { VaultOpaqueFile } from "./vault-opaque-file";
 import type {
   ActDefinition,
   BranchCanvas,
@@ -174,6 +175,8 @@ export interface VaultFileSet {
   canvasFiles: VersionedTextFile[];
   /** Non-actcanvas markdown, attachments, .obsidian — preserved verbatim. */
   preservedFiles?: VersionedTextFile[];
+  /** Binary or non-text files tracked by metadata only. */
+  opaqueFiles?: VaultOpaqueFile[];
   /** Persisted entityId → path index used during open/partition. */
   entityPathIndex?: Record<string, string>;
   /** Unresolved persisted index entries — block workspace load. */

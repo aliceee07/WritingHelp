@@ -27,6 +27,7 @@ Vitest：
 - schema 迁移与未来版本拒绝（`migrations.test.ts`）。
 - 文档目标类型映射（`document-target-map.test.ts`）。
 - Vault codec round-trip、边界与工作区导出语义比较（`vault-*.test.ts`）。
+- Browser Vault 二进制保留与增量 watcher（`browser-vault-binary-watcher.test.ts`）：附件字节不变、无 text decode、增量 poll、附件不触发冲突、外部重命名 entityId。
 - Vault 集成：unit of work、外部变化、冲突、画布渲染预算（`vault-integration.test.ts`）。
 - 保存合并、修订号和去重。
 - 工作区会话与戏剧画布单向同步（`workspace-session.test.ts`）。
